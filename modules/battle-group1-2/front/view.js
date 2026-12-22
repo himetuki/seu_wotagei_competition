@@ -472,7 +472,7 @@ async function initializeGameState() {
   // 确保选手名称已经正确设置（原 500ms 延迟补写；句柄已登记，cleanup 清理）
   playerNameRetryTimer = setTimeout(() => {
     playerNameRetryTimer = null;
-    if (!DOM.player1Name.innerText || !DOM.player2Name.innerText) {
+    if (!DOM.player1Name.textContent || !DOM.player2Name.textContent) {
       console.log("选手名称为空，尝试重新设置");
       if (BattleState.players && BattleState.players.length >= 2) {
         DOM.player1Name.innerText = BattleState.players[0].name;
@@ -723,8 +723,8 @@ function saveChapter2Winner(winnerName) {
 // 更新选手战绩显示
 function updatePlayerStatsDisplay() {
   // 获取选手名称
-  const player1Name = DOM.player1Name.innerText;
-  const player2Name = DOM.player2Name.innerText;
+  const player1Name = DOM.player1Name.textContent;
+  const player2Name = DOM.player2Name.textContent;
 
   // 获取或初始化选手战绩
   const player1Stats = BattleState.playerStats[player1Name] || {
@@ -1555,8 +1555,8 @@ function setWinner(playerId) {
   DOM.player2.classList.remove("winner", "loser");
 
   // 获取选手名称
-  const player1Name = DOM.player1Name.innerText;
-  const player2Name = DOM.player2Name.innerText;
+  const player1Name = DOM.player1Name.textContent;
+  const player2Name = DOM.player2Name.textContent;
 
   // 设置获胜者
   const winnerElement = document.getElementById(playerId);

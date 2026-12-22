@@ -596,6 +596,8 @@ export default {
 
 `enabled:false` 的前端条目不 import、代码不下载（效果等同不注入 script）。
 
+**DOM 文本读取纪律**：从页面 DOM 读取纯文本业务数据（选手名、技能名、计数等）一律用 `textContent`，不要用 `innerText`——`innerText` 依赖渲染布局，祖先刚从 `display:none` 切回（如退出 `body.battle-mode` 的同一帧）可能返回空串。`battle-group1` / `battle-group1-2` 曾因此在「退出比赛模式后立即点选胜者」时误报「选手名称无效」或写出空胜者；`innerText` 仅用于确需当前渲染文本的展示/测试断言场景。
+
 ### 6.4 两份装配清单（装配事实来源）与页面元数据
 
 | 清单 | 作用 | 条目格式 |
@@ -653,7 +655,7 @@ export default {
 - [ ] 页面元数据只在 `plugin.js` 的 `ctx.modules.registerPage` 声明（字段 `id/name/description/icon/nav/order`，`icon` 为 `web/icons.mjs` 的 `ICON_NAMES` 成员）；页面图标一律 `icon()` / `iconEl()`，无 emoji、无内联复制 SVG path（见 4.1）
 - [ ] 路由建议在 apply 内用 `ctx.server.route((app, { db, serverLog, dataDir }) => ...)` 注册（支持异步）；全部经 `app.get/post(...)` 带路径前缀（**禁止 `scope.use(fn)` 无路径中间件**——排空按路径模式拦截，pathless 层无锚点）；scope 随调用方 fiber 自动回收
 - [ ] 库定义用 `ctx.db.define([...])`（自动随 fiber 注销、数据保留）；启动期库操作用 `ctx.db.onReady(fn)`；无需手写 `ctx.effect(() => () => ctx.modules.unregister(id))`
-- [ ] 前端插件 `key` = 模块 id；事件监听传 `{ signal }`，组件返回 cleanup；`ctx.ui.register` / `registerComponent` 自动随 fiber 注销
+- [ ] 前端插件 `key` = 模块 id；事件监听传 `{ signal }`，组件返回 cleanup；`ctx.ui.register` / `registerComponent` 自动随 fiber 注销；从 DOM 读取纯文本业务数据用 `textContent`（勿用 `innerText`，见 6.3）
 - [ ] 组件类插件（如适用）：仅 `web/front.json` 有条目（`kind:"component"` + `pages`），无 `index.html` / 后端 `plugin.js` / `server/plugins.json` 条目；组件名 kebab-case，工厂签名 `(hostEl, props, ctx) => cleanup`
 - [ ] 组件纪律（见 4.2）：监听带 `{ signal }`、`body` class 成对增删、无模块级可变状态、不 import 其他组件、`config` 只放静态值
 - [ ] 页面组件装配走 `mountFromConfig`；手动禁用某组件插件后复验「插槽留空、页面照常工作」（降级不崩）
@@ -672,6 +674,8 @@ export default {
 | `node scripts/endpoint-diff.js --record` | 在当前服务上录制端点行为基线（35 用例 → `scripts/endpoint-baseline.json`；仅行为有意变更时重录，其余场合 --compare 必须不重录直绿） |
 | `node scripts/endpoint-diff.js --compare` | 起服后重放用例逐字节对比基线，全绿退出码 0（HTTP 层改动的合并关口；35/35 不重录） |
 | `npm run build` + 便携打包冒烟 | 依次构建 `web/lib/vendor/petite-vue.mjs` → `server/cordis/kernel.cjs` → `web/dist/kernel.js` → `dist-server/server.bundle.cjs`；`node scripts/make-portable.js [--zip]` 产出 bundle 形态便携目录，验证外置插件自包含（music-library / core-\* 不依赖 app 的 `node_modules`） |
+
+**浏览器全功能回归（2026-12-22）**：全部 22 个页面加载无脚本错误；覆盖设置中心三类数据 CRUD / TXT 导入 / 确认弹窗、音乐上传与回收、主题切换（default/neon 与 `data-theme-core`）、插件启停 / 热重载 / config / 主题组、抽签→抽音乐→比赛播放/退出→选胜者→推进轮次、定时搬化棒 / 体态传技计时与记录（含响应式记录表搜索）、可视化编排保存/预览/连线/删除与组合舞台运行、首页/赛制/游戏中心/排名导航及 404 兜底。期间定位并修复 `battle-group1` / `battle-group1-2` 退出比赛模式后立即点选胜者读取 `innerText` 返回空串的竞态（改用 `textContent`，见 §6.3 DOM 文本读取纪律）。测试提示：响应式页面（petite-vue）需完整 Chromium/Chrome 内核支持 Comment 节点，音频流程需支持 HTMLAudio；简化/自定义无头内核可能误报，应换完整浏览器复验。
 
 ---
 

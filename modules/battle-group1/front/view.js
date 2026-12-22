@@ -564,7 +564,7 @@ function completeInitialization() {
   updateRoundDisplay();
 
   // 初始抽取选手（如果当前没有选手）
-  if (!DOM.player1Name.innerText || !DOM.player2Name.innerText) {
+  if (!DOM.player1Name.textContent || !DOM.player2Name.textContent) {
     handleDrawPlayers();
   } else {
     // 如果有当前选手，更新技池
@@ -595,8 +595,8 @@ function getPersisted() {
     selectedPlayer1Trick: BattleState.selectedPlayer1Trick,
     selectedPlayer2Trick: BattleState.selectedPlayer2Trick,
     currentPlayers: {
-      player1: DOM.player1Name.innerText,
-      player2: DOM.player2Name.innerText,
+      player1: DOM.player1Name.textContent,
+      player2: DOM.player2Name.textContent,
     },
   };
 }
@@ -842,8 +842,8 @@ function handleNextRound() {
   }
 
   // 记录当前对战的选手
-  const player1 = DOM.player1Name.innerText;
-  const player2 = DOM.player2Name.innerText;
+  const player1 = DOM.player1Name.textContent;
+  const player2 = DOM.player2Name.textContent;
 
   // 添加到已参战列表
   if (!BattleState.participatedPlayers.includes(player1)) {
@@ -1120,7 +1120,7 @@ function setWinner(playerId) {
   // 获取赢家名称
   BattleState.currentWinner = document.getElementById(
     `${playerId}-name`
-  ).innerText;
+  ).textContent;
 
   // 添加样式
   winnerElement.classList.add("winner");
@@ -1244,8 +1244,8 @@ function handleDrawTricks() {
   }
 
   // 随机选择技能（/web/lib/random.mjs 等概率单抽）
-  const player1Trick = pickOne(player1Tricks).innerText;
-  const player2Trick = pickOne(player2Tricks).innerText;
+  const player1Trick = pickOne(player1Tricks).textContent;
+  const player2Trick = pickOne(player2Tricks).textContent;
 
   // 更新选中的技能状态
   BattleState.selectedPlayer1Trick = player1Trick;
@@ -1274,7 +1274,7 @@ function handleMiddleClick(event) {
 
   event.preventDefault();
 
-  const trickName = event.target.innerText;
+  const trickName = event.target.textContent;
   const isPlayer1Pool =
     event.target.closest("#tricks-pool-list-player1") !== null;
 

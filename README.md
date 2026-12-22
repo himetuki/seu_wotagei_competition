@@ -318,6 +318,13 @@ modules/<模块id>/
 
 - GitHub Actions（`.github/workflows/package.yml`）：推送 `v*` 标签或手动触发即可自动构建，产出 `YStage3-Portable.zip` 工件并随 Release 发布
 
+### 测试与验收
+
+- 自动化验证（改动后按顺序）：`node server.js --test-cordis`（装配自检）、`node server/run-unit-tests.js`（24 个测试文件）、`node server.js --test`（数据库 6 项）、`node scripts/endpoint-diff.js --compare`（35/35 HTTP 行为基线，不重录）、`npm run build`
+- 浏览器全功能回归（2026-12-22）：全部 22 个页面均可加载且无脚本错误；覆盖设置中心选手/技能/奖励增删改、TXT 导入与确认弹窗、音乐上传/回收、主题切换与霓虹主题激活标记、插件启停/热重载/config/主题组、抽签→抽音乐→比赛播放/退出、胜者选择与轮次推进、定时搬化棒/体态传技计时与记录查询、可视化编排（props 校验/连线/预览/保存）与组合舞台运行、首页/赛制/游戏中心/排名导航及 404 兜底
+- 本次修复：`battle-group1` / `battle-group1-2` 退出比赛模式后立即点选胜者时，改为以 `textContent` 读取选手/技能名（`innerText` 在 `display:none` 刚解除的布局时序下可能返回空串，曾导致误报「选手名称无效」或写出空胜者）
+- 测试环境说明：响应式页面（petite-vue）需完整 Chromium/Chrome 内核支持 Comment 节点插入，音乐播放需内核支持 HTMLAudio；部分轻量/简化无头内核（不能插入 Comment 节点或解码音频）可能误报挂载失败/播放失败，应换完整浏览器验证
+
 ### 说明
 
 - 前端统一使用 origin 相对路径（`/api/...`、`/resource/...`），未在代码中写死端口

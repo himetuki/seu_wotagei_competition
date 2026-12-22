@@ -405,6 +405,8 @@ ctx.state = {
 
 模块 id 解析规则（`web/loader.mjs` 的 `moduleIdFromPath`）：`/m/<id>/…` → `<id>`；`/` 与 `/index.html` → `home`；其余 → null（不装配）。
 
+**DOM 文本读取纪律**：从页面 DOM 读取纯文本业务数据（选手名、技能名、计数等）一律用 `textContent`，不要用 `innerText`——`innerText` 依赖渲染布局，祖先刚从 `display:none` 切回（如退出 `body.battle-mode` 的同一帧）可能返回空串。`battle-group1` / `battle-group1-2` 曾因此在「退出比赛模式后立即点选胜者」时误报「选手名称无效」或写出空胜者；`innerText` 仅用于确需当前渲染文本的展示/测试断言场景。
+
 ### 3.7 图标基座 `web/icons.mjs`
 
 全项目 UI 图标的唯一来源：Tabler Icons 的本地内置子集（MIT，`@tabler/icons` v3.46.0 outline，构建期一次性提取，运行期零依赖、无 CDN、无网络请求）。来源与许可全文见仓库根 `THIRD-PARTY-NOTICES.md`。

@@ -217,6 +217,8 @@ module.exports = {
 - server 侧 13：`server/paths.test.js`、`server/utils.test.js`、`server/http/{index,router,shim,static}.test.js`、`server/cordis/services/{modules,server,db,manifest}.test.js`（其中 `manifest.test.js` 覆盖 `ctx.manifest` 读写 / 原子写 / 损坏兜底 / 清单改道）、`server/cordis/plugin-isolation.test.js`（插件自包含边界）、`server/database.test.js`（`openDatabase` 的引擎/物化/一次性 JSON→SQLite 迁移与 `materializeDefinition`）、`server/core-plugins.test.js`（`core-data-api` 的 winners/winner/data/reset + 原型污染键 400；`core-static-routes` 的 JSON 穿越 400 / 真实 JSON 200）。
 - web 侧 11：`web/loader.test.js`、`web/icons.test.js`、`web/ui.test.js`、`web/kernel-lifecycle.test.js`、`web/lib/{random,persist,undo,reactive,timers,body-class}.test.js`、`web/components/compose.test.js`。
 
+**浏览器全功能回归（2026-12-22）**：对全部 22 个页面与核心流程（设置 CRUD/TXT 导入、音乐上传/回收、主题切换、插件启停/热重载/config/主题组、抽签→播放→退出→选胜者→推进、搬化棒/体态传技计时与记录、可视化编排预览/保存/连线/组合舞台、导航与 404/API 兜底）完成完整 Chromium 回归；期间定位并修复 `battle-group1` / `battle-group1-2` 退出比赛模式后立即点选胜者时 `innerText` 因布局时序返回空串导致误报「选手名称无效」/空胜者的缺陷（读取改用 `textContent`，见 §4 DOM 文本读取纪律与 `AGENTS.md` §6.3）。响应式页面（petite-vue）依赖 DOM Comment 节点插入、音频流程依赖 HTMLAudio 解码；简化/自定义无头内核缺失这些能力时会误报，须在完整 Chromium/Chrome 中复验。
+
 ## 8. 迁移注意与已退役机制
 
 已删除/不再有效（源码或文档中如仍出现，仅应作为历史说明）：
