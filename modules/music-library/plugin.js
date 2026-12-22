@@ -5,7 +5,7 @@
  * 自包含形态（便携 bundle 下外置插件可用）：不 require 项目内服务文件或 app 依赖，
  * 统一经内核注入服务 ctx.server / ctx.db / ctx.paths；multer 及版本号取自 ctx.server。
  *
- * 时序：路由在 apply 同步窗口内注册（随本插件 fiber 回收）；启动扫描经 ctx.db.onReady
+ * 时序：路由随本插件 fiber 自动回收；启动扫描经 ctx.db.onReady
  * 在数据库就绪后执行（原 listening 回调职责迁此：确保回收目录存在 + 全量扫描五组曲目）。
  */
 const { createMusicScanner } = require("./scanner");

@@ -3,7 +3,7 @@
  *
  * 纯占位页面模块（select 页中键快捷入口），
  * 插件职责 = 页面元数据注册 + 卸载清理。
- * 元数据与 modules/modules.json 中 performance 条目逐字段一致。
+ * 页面元数据单一来源 = 本文件 ctx.modules.registerPage。
  */
 module.exports = {
   name: "performance",
@@ -17,6 +17,5 @@ module.exports = {
       nav: [],
       order: 20,
     });
-    ctx.effect(() => () => ctx.modules.unregister("performance"));
   },
 };

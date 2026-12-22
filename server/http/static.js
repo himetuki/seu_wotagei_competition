@@ -17,7 +17,7 @@ const WEB_PATH_ALIASES = {
 };
 
 // P5a 最小静态白名单：页面实际引用的根路径仅 /resource/**、/web/**、/favicon.ico
-// （/api/* 上方已跳过；/m/* 归 module-routes，/ 归首页路由）。其余路径不再经本中间件
+// （/api/* 上方已跳过；/m/* 归 core-module-gateway 插件，/ 归 core-static-routes 插件）。其余路径不再经本中间件
 // 读盘 —— /server/**、/package.json、/scripts/** 等源码/配置从此不可被静态读出。
 // /resource/sqlite/ 是 SQLite 业务库落盘目录，同样禁止下载。
 const STATIC_ALLOWED_PREFIXES = ["/resource/", "/web/"];

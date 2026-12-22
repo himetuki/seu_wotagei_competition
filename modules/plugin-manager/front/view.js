@@ -326,7 +326,7 @@ export function createManagerView({ root, api, signal }) {
   }
 
   // 显示名：清单 label（中文名，见 front.json/plugins.json 条目声明）优先，
-  // 缺省回退投影 name（页面模块 = modules.json 中文名；组件类 = 原始 id）
+  // 缺省回退投影 name（页面模块 = registerPage 声明名；组件类 = 原始 id）
   function displayName(item) {
     return (item && (item.label || item.name)) || "";
   }

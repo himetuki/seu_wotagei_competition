@@ -1,25 +1,32 @@
 /**
- * F5 路径穿越防护测试 — server/http/static.js 与 server/routes/module-routes.js
+ * F5 路径穿越防护测试 — server/http/static.js 与 core-module-gateway 插件
  *
  * 覆盖：/../package.json 绝对逃逸、%2e%2e 与 ..%2f / ..%5c 编码变体、
- *       /m/<id>/../../ 根内逃逸（static 层、module-routes 层各自独立拦截）、
+ *       /m/<id>/../../ 根内逃逸（static 层、网关插件层各自独立拦截）、
  *       回归：合法静态文件与模块资源不受影响（无误伤 403）。
  * 静态层/双层用例一律走真 http.Server（mock res 缺 pipe 所需方法会意外改变分发路径，
- * 产生假阳性）；module-routes 守卫可单独以 dispatch 验证（403 分支不触碰文件流）。
+ * 产生假阳性）；网关守卫可单独以 dispatch 验证（403 分支不触碰文件流）。
  */
 const http = require("http");
+const fs = require("fs");
+const path = require("path");
 const { test, runTests, assert, dispatch } = require("../test-lib");
 const { createApp } = require("./index");
 const createStaticMiddleware = require("./static");
-const setupModuleRoutes = require("../routes/module-routes");
-const registry = require("../module-registry.cjs");
 const { APP_ROOT } = require("../utils");
+const { createBackendRoot } = require("../cordis/kernel.cjs");
+const { wrapPlugin } = require("../cordis/loader");
+const { createDbManager } = require("../database");
+const pathsMod = require("../paths.cjs");
+const utils = require("../utils");
+const gatewayPlugin = require("../../modules/core-module-gateway/plugin.js");
 
-// 假模块源：不依赖 module-loader 初始化，只注册一个 id=drag 的模块
-registry.setSource(
-  () => [{ id: "drag", name: "拖拽" }],
-  (id) => (id === "drag" ? { id: "drag", name: "拖拽" } : null)
-)
+// 工作区临时目录（遵守“临时文件只落工作区”约定）
+const TMP_ROOT = path.join(__dirname, "..", "..", ".tmp");
+function workTmpDir(prefix) {
+  fs.mkdirSync(TMP_ROOT, { recursive: true });
+  return fs.mkdtempSync(path.join(TMP_ROOT, prefix));
+}
 
 /** 仅静态中间件（server.js 同款接线） */
 function staticOnlyApp() {
@@ -28,11 +35,25 @@ function staticOnlyApp() {
   return app;
 }
 
-/** 仅模块路由（隔离验证 module-routes 守卫；生产中 static 在前，双层防御各自独立成立） */
-function moduleRoutesOnlyApp() {
-  const app = createApp();
-  setupModuleRoutes(app);
+/** 在给定 app 上挂载 core-module-gateway 插件（真实 cordis 根 + 注入服务） */
+async function mountModuleGateway(app) {
+  const { ctx } = createBackendRoot({
+    app,
+    dbManager: createDbManager(),
+    database: { databases: [], openDatabase: async () => true, materializeDefinition: () => {} },
+    paths: pathsMod,
+    safe: utils,
+    joinPath: path.join,
+    serverLog: () => {},
+  });
+  ctx.modules.registerPage({ id: "drag", name: "拖拽" });
+  await ctx.plugin(wrapPlugin(gatewayPlugin, "core-module-gateway"));
   return app;
+}
+
+/** 仅模块路由（隔离验证 gateway 守卫；生产中 static 在前，双层防御各自独立成立） */
+async function moduleRoutesOnlyApp() {
+  return mountModuleGateway(createApp());
 }
 
 async function withServer(app, fn) {
@@ -62,12 +83,9 @@ function get(port, path, headers) {
   });
 }
 
-/** 以 tmp 外置资源目录起纯静态服务（Y_STAGE_RESOURCE_DIR 每次请求读 env），finally 清理 */
+/** 以工作区 .tmp 外置资源目录起纯静态服务（Y_STAGE_RESOURCE_DIR 每次请求读 env），finally 清理 */
 async function withResourceDir(files, fn) {
-  const fs = require("fs");
-  const os = require("os");
-  const path = require("path");
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "static-cache-"));
+  const dir = workTmpDir("static-cache-");
   const prev = process.env.Y_STAGE_RESOURCE_DIR;
   process.env.Y_STAGE_RESOURCE_DIR = dir;
   try {
@@ -109,20 +127,20 @@ test("穿越：混合编码 /..%2fpackage.json → 403", async () => {
   });
 });
 
-// ---- module-routes 层（dispatch：403 分支不触碰文件流，结果确定） ----
+// ---- 网关插件层（dispatch：403 分支不触碰文件流，结果确定） ----
 
-test("穿越：/m/drag/../../server/database.js → 403（module-routes 守卫）", () => {
-  const { res } = dispatch(moduleRoutesOnlyApp(), "GET", "/m/drag/../../server/database.js");
+test("穿越：/m/drag/../../server/database.js → 403（module-gateway 守卫）", async () => {
+  const { res } = dispatch(await moduleRoutesOnlyApp(), "GET", "/m/drag/../../server/database.js");
   assert.strictEqual(res.statusCode, 403);
 });
 
-test("穿越：编码变体 /m/drag/%2e%2e/%2e%2e/server/database.js → 403", () => {
-  const { res } = dispatch(moduleRoutesOnlyApp(), "GET", "/m/drag/%2e%2e/%2e%2e/server/database.js");
+test("穿越：编码变体 /m/drag/%2e%2e/%2e%2e/server/database.js → 403", async () => {
+  const { res } = dispatch(await moduleRoutesOnlyApp(), "GET", "/m/drag/%2e%2e/%2e%2e/server/database.js");
   assert.strictEqual(res.statusCode, 403);
 });
 
-test("穿越：反斜杠变体 /m/drag/..%5c..%5cserver/database.js → 403", () => {
-  const { res } = dispatch(moduleRoutesOnlyApp(), "GET", "/m/drag/..%5c..%5cserver/database.js");
+test("穿越：反斜杠变体 /m/drag/..%5c..%5cserver/database.js → 403", async () => {
+  const { res } = dispatch(await moduleRoutesOnlyApp(), "GET", "/m/drag/..%5c..%5cserver/database.js");
   assert.strictEqual(res.statusCode, 403);
 });
 
@@ -130,7 +148,7 @@ test("穿越：反斜杠变体 /m/drag/..%5c..%5cserver/database.js → 403", ()
 
 test("双层（生产接线）：/m 穿越端到端 403", async () => {
   const app = staticOnlyApp();
-  setupModuleRoutes(app);
+  await mountModuleGateway(app);
   await withServer(app, async (port) => {
     for (const p of [
       "/m/drag/../../server/database.js",
@@ -172,7 +190,7 @@ test("回归：/resource/sqlite/ 业务库目录被白名单排除（404）", as
 });
 
 test("回归：合法模块资源 /m/drag/index.html 仍为 200", async () => {
-  await withServer(moduleRoutesOnlyApp(), async (port) => {
+  await withServer(await moduleRoutesOnlyApp(), async (port) => {
     const r = await get(port, "/m/drag/index.html");
     assert.strictEqual(r.status, 200);
     assert.ok(r.body.includes("<!doctype html") || r.body.includes("<!DOCTYPE html"), "应为 HTML 页面");
@@ -183,10 +201,7 @@ test("回归：合法模块资源 /m/drag/index.html 仍为 200", async () => {
 // ---- P6b 终审 [P1]：/web/front.json 动态解析 frontManifestPath（便携 env） ----
 
 test('P6b [P1]：设 Y_STAGE_PLUGINS_DIR 后 /web/front.json 服务外置清单，toggle 落盘即时反映', async () => {
-  const fs = require('fs');
-  const os = require('os');
-  const path = require('path');
-  const pluginsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'front-manifest-'));
+  const pluginsDir = workTmpDir('front-manifest-');
   const manifestPath = path.join(pluginsDir, 'front.json');
   fs.writeFileSync(manifestPath, JSON.stringify({
     provider: { ui: 'dom', marker: 'portable-p1' },

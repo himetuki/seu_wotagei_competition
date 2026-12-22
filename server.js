@@ -51,7 +51,6 @@ serverLog(`  模式: ${paths.isPortable() ? "便携（plugins/resource 外置）
 [
   ["后端装配清单", paths.backendManifestPath()],
   ["前端装配清单", paths.frontManifestPath()],
-  ["模块宇宙清单", paths.modulesManifestPath()],
   ["cordis 内核（npm run build:kernel 产物）", path.join(APP_ROOT, "server", "cordis", "kernel.cjs")],
   ["前端内核（npm run build:web 产物）", path.join(APP_ROOT, "web", "dist", "kernel.js")],
 ].forEach(([label, p]) => {
@@ -71,14 +70,8 @@ async function bootstrap() {
       // 装配错误不阻止启动（loader 已回退），但逐条上报
       result.errors.forEach((e) => serverLog(e.message, "error"));
     }
-    // 兼容期：/api/modules 的旧 registry 间接层仍指向 ctx.modules（module-routes 后续改为直接注入）
-    try {
-      const registry = require("./server/module-registry.cjs");
-      registry.setSource(
-        () => result.ctx.modules.list(),
-        (id) => result.ctx.modules.get(id)
-      );
-    } catch (e) { /* 间接层退役后忽略 */ }
+    // 页面元数据唯一来源 = 插件 ctx.modules.registerPage（/api/modules 与 /m/:id 已由
+    // core-module-gateway 插件直接消费 ctx.modules）
     serverLog("模块系统初始化完成（cordis 装配）");
   } catch (error) {
     // kernel.cjs 缺失等装配失败：快速失败（唯一装配路径，无 legacy 兜底可退）
@@ -89,8 +82,8 @@ async function bootstrap() {
   // 使dbManager全局可用于调试
   global.dbManager = dbManager;
 
-  // 设置路由
-  setupRoutes(app, APP_ROOT, dataDir);
+  // 设置路由兜底层（404/错误处理进入 tailLayers；业务路由全部由插件提供）
+  setupRoutes(app);
 
   // 启动服务器（端口被占用时自动回退到下一个端口，最多尝试 10 次）
   let httpServer = null;

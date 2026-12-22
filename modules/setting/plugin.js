@@ -4,9 +4,9 @@
  * 职责 = 页面元数据注册 + 配置数据 API（原 server/routes/config-routes.js 迁入）：
  *   /api/player1|player2|tricks|tricks_for_group2|award 的 GET/POST（10 端点）——
  *   正是本页三列表编辑器（选手/技能/奖项）的读写端点，页面与数据 API 同插件自包含。
- * 元数据原样迁自 modules/modules.json 中 setting 条目（route 由 ctx.modules.list() 投影自动补）。
+ * 页面元数据单一来源 = 本文件 ctx.modules.registerPage（route 由 ctx.modules.list() 投影自动补）。
  * P5a：legacy 双路径已移除，本插件是唯一后端装配入口。
- * 路由注册在 apply 同步窗口内完成（ctx.server.route 约束）。
+ * 路由 scope 随调用方插件 fiber 自动回收（apply 内注册，支持异步注册）。
  */
 module.exports = {
   name: "setting",

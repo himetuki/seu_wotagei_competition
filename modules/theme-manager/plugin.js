@@ -6,7 +6,7 @@
  *   2) GET /api/theme/active → { active }（缺省 "default"）
  *      PUT /api/theme/active { active } → 校验 /^[a-z][a-z0-9-]{0,39}$/ 后整包写回
  *      （前端各主题插件在每页装配时读本接口对账——系统级切换，全场同主题）
- *   3) registerPage 页面元数据（与 modules/modules.json 条目逐字段一致）
+ *   3) registerPage 页面元数据（单一来源；随本插件 fiber 自动注销）
  *
  * 主题发现机制：前端侧各主题以组件名 "theme:<id>" 注册进组件表（见
  * component-theme-neon 的契约注释），本页前端枚举 ctx.ui.listComponents() 中
@@ -23,7 +23,7 @@ module.exports = {
       { name: "theme-store", defaultValue: { active: "default" } },
     ]);
 
-    // ---- 路由注册（apply 同步窗口内；scope 生命周期 = 本插件 fiber） ----
+    // ---- 路由注册（scope 生命周期 = 本插件 fiber；随 fiber 自动回收） ----
     ctx.server.route((app, { db }) => {
       app.get("/api/theme/active", (req, res) => {
         try {
@@ -52,7 +52,7 @@ module.exports = {
       });
     });
 
-    // ---- 页面元数据（与 modules/modules.json 中 theme-manager 条目逐字段一致） ----
+    // ---- 页面元数据（单一来源；随本插件 fiber 自动注销） ----
     // nav 留空：不进主页导航（入口 = 插件管理页「主题插件」tab 的「管理」链接 + 直链 /m/theme-manager/）
     ctx.modules.registerPage({
       id: "theme-manager",

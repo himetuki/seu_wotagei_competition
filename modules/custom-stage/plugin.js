@@ -14,7 +14,7 @@ module.exports = {
     // ---- 需要后端 API 时再补充 ----
     // 1) inject 改为 ["db", "server", "modules"]
     // 2) 数据库：ctx.db.define([{ name: "custom-stage-process", defaultValue: {} }])
-    // 3) 路由（必须在 apply 同步窗口内调用）：
+    // 3) 路由（scope 随本插件 fiber 自动回收，支持异步注册）：
     //    ctx.server.route((app, { db, serverLog }) => {
     //      app.get("/api/custom-stage/ping", (req, res) => res.json({ ok: true }));
     //    });
@@ -29,8 +29,5 @@ module.exports = {
       nav: ["select"],
       order: 18,
     });
-
-    // 插件卸载时同步注销页面元数据（管理页停用后 /api/modules 与 /m/custom-stage 同步消失）
-    ctx.effect(() => () => ctx.modules.unregister("custom-stage"));
   },
 };

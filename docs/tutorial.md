@@ -4,11 +4,11 @@
 
 ## 1. 心智模型
 
-一个功能 = **一对插件 + 三份清单条目**：
+一个功能 = **一对插件 + 两份装配清单条目**（页面元数据写在插件 `registerPage` 里，不再有独立元数据清单）：
 
 ```
 modules/my-feature/
-├── plugin.js          # 后端插件（CommonJS）：路由 + 数据库 + 页面元数据
+├── plugin.js          # 后端插件（CommonJS）：路由 + 数据库 + 页面元数据（单一来源）
 ├── index.html         # 页面：静态骨架（可选）+ #plugin-root + /web/kernel.js
 ├── style.css
 └── front/
@@ -16,15 +16,14 @@ modules/my-feature/
     └── view*.js       # 组件实现（可拆多文件，同目录相对 import）
 ```
 
-三份清单（脚手架会自动追加，**不要手改**）：
+两份装配清单（脚手架会自动追加，**不要手改**）：
 
 | 清单 | 作用 | 漏掉的后果 |
 |------|------|-----------|
-| `modules/modules.json` | 页面元数据（导航/管理页显示名单） | 页面能跑但不进导航 |
-| `server/plugins.json` | 后端装配 | 路由与页面 404 |
-| `web/front.json` | 前端装配 | 页面空白、前端代码不下载 |
+| `server/plugins.json` | 后端装配（顶层 `{ plugins: [...] }`） | 后端不挂载：路由与页面 404、`registerPage` 不生效 |
+| `web/front.json` | 前端装配（顶层 `{ plugins: [...] }`） | 前端不装配：页面空白占位、前端代码不下载 |
 
-`enabled:false` = 不挂载但数据保留；未列出 = 不挂载。
+页面元数据（导航显示名单）的唯一来源是后端插件 `apply` 内的 `ctx.modules.registerPage({ id, name, description, icon, nav, order })`，`/api/modules` 由 `ctx.modules.list()` 直接投影（顺序 = `plugins.json` 顺序）。`enabled:false` = 不挂载但数据保留；未列出 = 不挂载。纯后端功能插件只进 `server/plugins.json`；组件类插件只进 `web/front.json`。
 
 ## 2. 准备
 
@@ -39,52 +38,55 @@ node scripts/new-module.js my-feature "我的功能"            # 纯前端模�
 node scripts/new-module.js my-feature "我的功能" --server   # 带后端（附 db + 路由模板）
 ```
 
-脚手架生成一对插件骨架（含中文契约注释）并**自动追加三份清单条目**。三份清单不同步是本项目最经典的坑，用脚手架可完全避免。
+脚手架生成一对插件骨架（含中文契约注释）并**自动追加两份装配清单条目**；页面元数据只写在 `plugin.js` 的 `registerPage`（新模块 `order` 由既有插件 `registerPage` 的 `order` 推算）。不要手写第二份元数据——清单不同步是本项目最经典的坑，用脚手架可完全避免。
 
 ## 4. 后端插件（`plugin.js`，CommonJS）
 
 ```js
 module.exports = {
   name: "my-feature",
-  inject: ["db", "server", "modules"],   // 白名单：server / db / modules / assembly
+  inject: ["db", "server", "modules"],   // 数组或对象（cordis rc.9 不支持字符串）；内建服务：server/db/modules/paths/manifest/assembly
   apply(ctx) {
-    // ---- 数据库：一行声明即得持久化文档 ----
+    // ---- 数据库：一行声明即得持久化文档（自动绑定本插件 fiber；卸载注销定义、数据保留） ----
     ctx.db.define([
       { name: "my-feature-process", defaultValue: { phase: "idle" } },
     ]);
-    // ctx.db 还有 get(name) / sql(q, p) / exists(name)
+    // ctx.db 还有 get(name) / init(name, def) / sql(q, p) / exists(name) / definitions()
+    // 启动期库操作（如扫描）用 ctx.db.onReady(fn)：装配器 ctx.db.initialize() 后执行
 
-    // ---- 路由：必须在 apply 同步窗口内注册；一律带路径前缀 ----
-    ctx.server.route((app, { dbManager, serverLog, dataDir }) => {
+    // ---- 路由：建议在 apply 内注册（支持异步）；一律带路径前缀；scope 随 fiber 自动回收 ----
+    ctx.server.route((app, { db, serverLog, dataDir }) => {
       app.get("/api/my-feature/ping", (req, res) => res.json({ ok: true }));
-      app.post("/api/my-feature-process", (req, res) => { /* 保存进度 */ });
+      app.post("/api/my-feature-process", (req, res) => { /* 保存进度，用 db.get("my-feature-process") */ });
+      // 发文件用 ctx.server.sendFile(req, res, filePath)；上传中间件取 ctx.server.multer
     });
 
-    // ---- 页面元数据：必须与 modules.json 中本模块条目逐字段一致 ----
+    // ---- 页面元数据：单一来源，自动绑定本插件 fiber、卸载自动注销 ----
     ctx.modules.registerPage({
       id: "my-feature", name: "我的功能", description: "一句话说明",
       icon: "puzzle",                         // 图标名，须 ∈ web/icons.mjs 的 ICON_NAMES
       nav: ["select"], order: 50,             // nav: "index"/"select"/"games"
     });
 
-    // ---- 卸载清理：插件停用时从导航中消失 ----
-    ctx.effect(() => () => ctx.modules.unregister("my-feature"));
+    // 自定义清理用 ctx.effect(() => () => { ... })；
+    // registerPage / db.define 已自动随 fiber 注销，无需再手写 unregister。
   },
 };
 ```
 
-**三条纪律：**
+**四条纪律：**
 
-1. `inject` 只能写白名单服务名，**拼错会导致装配挂起**（内核会校验跳过，但别依赖兜底）
-2. 路由全部经 `app.get/post(...)` 带**路径前缀**注册——**禁止 `scope.use(fn)` 无路径中间件**（热重载排空按路径模式拦截，pathless 层无锚点）
-3. 数据库名与 API 前缀保持对应（`my-feature-process` ↔ `/api/my-feature-process`）
+1. **`inject` 只能是数组或对象**，只写真实需要的服务名；未知/未提供的服务让 fiber 停在 `PENDING`（启动期可等清单后方 provider 用 `ctx.provide` 唤醒，装配收尾仍 `PENDING` 则记 error 并跳过；管理面热挂直接拒绝）。不再有静态白名单，`provides` 字段也不作校验依据
+2. **插件自包含**：`plugin.js` 及同目录兄弟模块只能 `require` Node 内置模块、同目录相对模块或使用 `ctx` 注入服务；**不得 `require` 项目内 `server/`、跨目录模块或 npm 包**（否则便携包下无法解析；上传中间件用 `ctx.server.multer`）
+3. 路由全部经 `app.get/post(...)` 带**路径前缀**注册——**禁止 `scope.use(fn)` 无路径中间件**（热重载排空按路径模式拦截，pathless 层无锚点）
+4. 数据库名与 API 前缀保持对应（`my-feature-process` ↔ `/api/my-feature-process`）；启动期读库/扫描一律走 `ctx.db.onReady(fn)`，不要假设插件 `apply` 时引擎已就绪
 
 ## 5. 前端插件（`front/plugin.js`，原生 ESM）
 
 ```js
 export default {
   name: "my-feature-front",
-  inject: ["ui", "api"],                 // 白名单：ui / api / state
+  inject: ["ui", "api"],                 // 数组或对象；前端内建服务 ui / api / state
   apply(ctx) {
     ctx.ui.register({
       key: "my-feature",                 // ★ 必须 = 模块 id，内核按它渲染
@@ -107,6 +109,7 @@ export default {
 
 - **所有事件监听都传 `{ signal }`**，cleanup 里统一 `abort()`——违反它，插件重渲染时会双绑双触发
 - `apply` 阶段只 register，**DOM 操作统一发生在 component 被调用时**（内核装配完成后）
+- `ctx.ui.register` / `ctx.ui.registerComponent` 自动绑定调用方 fiber：插件卸载自动注销（仅当当前登记 owner 仍为该 fiber；被注销页面若正在渲染则先 cleanup 再清空容器）；显式注销用 `ctx.ui.unregister(key)` / `ctx.ui.unregisterComponent(name)`，`ctx.ui.dispose()` 只卸载当前渲染
 - 页面内资源用同目录相对路径（`style.css`、`./front/...`）；共享资源用绝对路径（`/api/...`、`/resource/...`、`/web/...`），**不要写死 localhost 或端口**
 - 服务可用 `ctx.api.get/post/del`（自动 JSON 序列化，非 2xx 抛错带 status）；跨插件通信用 `ctx.state` + `state:changed` 事件
 
@@ -143,7 +146,7 @@ statusEl.innerHTML = icon("circle-check", { size: 16 }) + " 已保存";
 
 现有 L1 资产：`/web/lib/random.mjs` 的 `shuffle/pickN/pickOne`（等概率随机，替代有偏洗牌）、`/web/lib/persist.mjs` 的 `createPersistence`（双写持久化）、`/web/lib/undo.mjs` 的 `createUndoStack`（撤销栈）、`/web/components/compose.mjs` 的 `mountFromConfig`（页面装配器）、`/web/components/grid.css`（零媒体查询布局原语 `.grid-cards` / `.grid-flow` / `.grid-split` / `.card`）。现有 L2 组件：`music-player`（音乐播放 + 比赛模式）、`draw-machine`（抽签动画）、`toast`（轻提示）、`confirm-dialog`（确认对话框）、`player-list`（选手名单）、`score-board`（多队计分）、`countdown`（倒计时）、`music-source`（曲库数据源）、`neon-penlights`（霓虹荧光棒人浪），以及主题插件 `theme:neon`（霓虹主题核心）。
 
-组件表 API 共三个（`ctx.ui`）：`registerComponent(name, factory)`、`component(name)`（→ `factory | null`）、`listComponents()`——组件插件被 `enabled:false` 禁用后 `component(name)` 返回 `null`，页面据此降级。
+组件表 API（`ctx.ui`）：`registerComponent(name, factory)`、`unregisterComponent(name)`、`component(name)`（→ `factory | null`）、`listComponents()`；均为 Cordis Service `ctx.ui` 的方法，注册自动绑定调用方 fiber、卸载自动注销（仅当 owner 匹配）——组件插件被 `enabled:false` 禁用后 `component(name)` 返回 `null`，页面据此降级。完整 API 见[技术参考](./plugin-development.md) §3.2。
 
 **主题插件（`component-theme-<主题id>/`）** 是 L2 的特化形态：注册名用 `theme:<id>` 前缀（主题管理页 `/m/theme-manager/` 按该前缀枚举组件表，自动发现并渲染主题卡），自带激活逻辑（注入样式 + 给 `<html>` 挂主题类 + `localStorage["ystage:theme"]` / `GET /api/theme/active` 对账），组内还可带组件成员（目录 `component-<主题id>-<名>/`，插件管理页「主题插件」标签归为一张组卡）。清单条目加 `label`（中文名）与 `group`（组显示名 / 显式成员）即获得中文名与组卡名。完整契约见[插件开发技术参考](./plugin-development.md) §1.5；主题之间互不 import，禁用 = 主题卡消失、页面回落默认皮肤。
 
@@ -235,10 +238,11 @@ function saveState() {
 
 ## 9. 生命周期：挂载、停用、热重载
 
-- **挂载**：内核按清单装配，register 后按 key 渲染
-- **停用**：物理生效——后端路由与页面 404、前端代码不再下载；**SQLite 数据保留**，重新启用即恢复
-- **热重载**：改盘上的插件文件 → 管理页点"重载"→ 请求排空（在飞请求安全完成后切换）→ require 缓存逐出 → 新代码生效，**全程无需重启**
-- 前端插件开关：落盘后刷新页面生效（组件类插件同理——`enabled:false` 时不被任何页面加载）
+- **挂载**：后端装配器按 `server/plugins.json` 顺序挂载（`inject` 未满足先 `PENDING`，后方 provider 提供后自动唤醒；全部挂载后 `ctx.db.initialize()` 建库/物化/迁移并触发 `onReady`）；前端按 `web/front.json` 装配，`register` 后按 key 渲染。`ctx.ui.register` 绑定调用方 fiber，页面被自动注销时若正在渲染会先 cleanup 再清空容器
+- **停用**：物理生效——后端路由与页面 404、前端代码不再下载；**SQLite 数据保留**（定义注销但数据行不动），重新启用即恢复
+- **热重载**：改盘上的插件文件 → 管理页点"重载"→ 请求排空（在飞请求安全完成后切换；重挂间隙命中旧路径返回 503）→ 逐出**整个插件目录**的 require 缓存 → 新代码生效，**全程无需重启**
+- **改 config**：管理页写回清单后走 Cordis 原生 `fiber.update(config)`（`Config` 校验/归一化 + 同 fiber 重启 re-apply），不再卸载/逐出缓存重挂
+- **前端插件开关**：落盘后刷新页面生效（组件类插件同理——`enabled:false` 时不被任何页面加载）；`assemblePage` 返回 `{ ctx, errors, dispose }`，`dispose()` 先 `ui.dispose()` 再逆序释放已挂 fiber
 
 ## 10. 命名约定
 
@@ -263,7 +267,8 @@ function saveState() {
 - [ ] 管理页**停用再启用**：路由/页面 404 后恢复，数据不丢
 - [ ] 刷新页面、二次进入，无重复渲染、无控制台红错
 - [ ] 用到了组件时：管理页前端 tab 禁用该组件插件 → 刷新页面，插槽留空但页面照常工作（降级不崩）
-- [ ] `node scripts/endpoint-diff.js --compare` 全绿（不破坏既有 HTTP 行为基线）
+- [ ] `node server/run-unit-tests.js` 全绿（24 个测试文件，含插件自包含边界 `plugin-isolation.test.js`）
+- [ ] `node scripts/endpoint-diff.js --compare` 全绿（35/35，不破坏既有 HTTP 行为基线，不重录）
 
 ## 12. 实例索引（按需照抄）
 
@@ -283,18 +288,19 @@ function saveState() {
 
 ## 13. 常见坑
 
-1. **三份清单不同步**——用脚手架，别手改
-2. **inject 拼写错误** → fiber 挂起（内核校验后跳过并报 error，去管理页看）
+1. **两份装配清单不同步**——用脚手架，别手改；页面元数据只在 `plugin.js` 的 `registerPage` 声明（没有 `modules.json` 可改）
+2. **inject 写法或服务名错**——`inject` 只能是数组或对象（不支持字符串）；未提供的服务让 fiber 停在 `PENDING`，启动收尾记 error 跳过、管理面热挂直接拒绝；去管理页看 error
 3. **`scope.use(fn)` 无路径中间件** → 热重载排空失效，禁止
 4. **监听不传 `{ signal }`** → 重渲染双绑，事件触发两次
 5. **写死 `localhost:3000`** → 换环境即坏，一律 origin 相对路径
 6. **改了内核/共享设施** → 后果自负；一切功能自包含于 `modules/<id>/`（唯一例外：缺图标时向 `web/icons.mjs` 追加 path）
-7. **用 emoji 或自绘/粘贴 SVG 当图标** → 多份事实来源必然漂移；统一走 `web/icons.mjs` 的 `icon()` / `iconEl()`
-8. **组件内模块级可变状态** → 页面同时挂载同一组件多个实例时串台（音乐播放器 P0 缺陷根因）；状态只放工厂调用的局部变量
-9. **给 `document.body` 加 class 未成对移除** → 组件可能被中途卸载，残留 class 污染后续页面；同页多实例共享 body 类时用引用计数，最后一个退出者才移除
-10. **多实例共享宿主 `<audio>` 不校正 `src`** → "点 A 的按钮播 B 的歌"；启动前按当前结果校正，且宿主 audio 只 pause/归零、绝不删除
-11. **`[data-slot]` 宿主放在 `opacity:0` 祖先里** → 比赛模式播放器不可见；插槽宿主必须在 opacity 作用域之外
-12. **组件 import 其他组件** → 单个组件禁用会级联崩溃；组件之间保持零依赖
+7. **后端插件 require 项目内 `server/` 或 npm 包** → 便携 bundle 下外置插件解析失败；只用 Node 内置、同目录相对模块与 `ctx` 注入服务（上传中间件用 `ctx.server.multer`）——`plugin-isolation.test.js` 会拦
+8. **用 emoji 或自绘/粘贴 SVG 当图标** → 多份事实来源必然漂移；统一走 `web/icons.mjs` 的 `icon()` / `iconEl()`
+9. **组件内模块级可变状态** → 页面同时挂载同一组件多个实例时串台（音乐播放器 P0 缺陷根因）；状态只放工厂调用的局部变量
+10. **给 `document.body` 加 class 未成对移除** → 组件可能被中途卸载，残留 class 污染后续页面；同页多实例共享 body 类时用引用计数，最后一个退出者才移除
+11. **多实例共享宿主 `<audio>` 不校正 `src`** → "点 A 的按钮播 B 的歌"；启动前按当前结果校正，且宿主 audio 只 pause/归零、绝不删除
+12. **`[data-slot]` 宿主放在 `opacity:0` 祖先里** → 比赛模式播放器不可见；插槽宿主必须在 opacity 作用域之外
+13. **组件 import 其他组件** → 单个组件禁用会级联崩溃；组件之间保持零依赖
 
 ---
 

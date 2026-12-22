@@ -1,8 +1,8 @@
 # 插件开发技术参考（Plugin Development Reference）
 
 > 本文是插件开发的**完整技术参考**：API 签名、参数、数据结构、生命周期与错误语义。
-> 入门教程见 [`docs/tutorial.md`](./tutorial.md)；架构总览见 `AGENTS.md`。
-> 所有签名均与当前实现核对过；cordis 内核的实测 API 结论（K1-K17）收录在 `server/cordis/selfcheck.cjs` 头注释。
+> 入门教程见 [`docs/tutorial.md`](./tutorial.md)；架构总览见 `AGENTS.md` 与 [`cordis-architecture.md`](./cordis-architecture.md)。
+> 所有签名均与当前实现核对过；cordis 内核的实测 API 结论（K1-K20）收录在 `server/cordis/selfcheck.cjs` 头注释。
 
 ---
 
@@ -35,9 +35,11 @@ modules/<模块id>/
 
 | 文件 | 加载者 | 方式 |
 |------|--------|------|
-| `plugin.js` | 服务端 cordis loader | `require(磁盘绝对路径)`（参与真实 `require.cache`，热重载可逐出） |
-| `index.html` / `style.css` | y-router 的 `/m/:id/*` 静态服务 | HTTP |
+| `plugin.js` | 服务端 cordis loader | `require(磁盘绝对路径)`（参与真实 `require.cache`，热重载可逐出整个插件目录） |
+| `index.html` / `style.css` | `core-module-gateway` 插件的 `/m/:id/*` 路由 | HTTP |
 | `front/plugin.js` 及其 import 图 | 浏览器内核 loader | `import("/m/<id>/front/plugin.js")` 动态导入（`enabled:false` 不下载） |
+
+**后端自包含硬约束**：`modules/<id>/` 下后端代码（`plugin.js` 及同目录兄弟模块）只能 `require` Node 内置模块、同目录相对模块，或使用 `ctx` 注入服务；不得 `require` 项目内 `server/` 文件、跨目录相对模块或 npm 包（便携 bundle 的 `app/` 没有 `node_modules`）。由 `server/cordis/plugin-isolation.test.js` 静态扫描守门。
 
 ### 1.2 导出形状对照
 
@@ -45,20 +47,20 @@ modules/<模块id>/
 |---|---|---|
 | 模块格式 | CommonJS（`module.exports =`） | 原生 ESM（`export default`） |
 | 必填字段 | `apply(ctx)` | `apply(ctx)` + 注册的 `key` |
-| 可选字段 | `name`、`inject`、`Config` | `name`、`inject` |
-| `inject` 白名单 | `server` `db` `modules` `assembly`（+ 清单 `provides` 声明） | `ui` `api` `state` |
+| 可选字段 | `name`、`inject`、`Config`、`provide` | `name`、`inject` |
+| `inject` | 数组或对象（cordis@4.0.0-rc.9 不支持字符串形式）；内建服务 `server` `db` `modules` `paths` `manifest` `assembly` + 其他插件 `ctx.provide` 的服务 | 数组或对象；内建服务 `ui` `api` `state` |
 | 运行环境 | Node（服务进程内） | 浏览器（页面内） |
-| 不可 import | 不得绕过内核直接 require 服务端模块 | 不得 import 内核文件或 Node 模块 |
+| 不可 import | 不得 `require` 项目内 `server/`、跨目录模块或 npm 包（只用 Node 内置 + 同目录相对 + `ctx` 服务） | 不得 import 内核文件或 Node 模块 |
 
 ### 1.3 装配流程（谁在什么时候调用你）
 
-**后端**：进程启动 → 读 `server/plugins.json` → 创建根 Context → provide 内置服务（`server/db/modules/assembly`，在任何业务插件挂载之前）→ 按清单顺序 `await ctx.plugin(wrapped)` → `initializeAllDatabases()` → 挂共享路由 → listen。
+**后端**：进程内 `assembleBackend(deps)`：读 `server/plugins.json` → `createBackendRoot(deps)` 创建根 Context 并安装五个内核 Service（`paths` / `manifest` / `modules` / `db` / `server`）→ `new BackendSupervisor` + 安装 `assembly` 服务 → 按清单顺序 `await ctx.plugin(wrapped, config)`（`wrapPlugin` 在 `apply` 开头 `__bindScope("plugin:<id>")`；`inject` 未满足的 fiber 先停在 `PENDING`，由清单后方 provider `ctx.provide` / `Service` 自动唤醒；挂载收尾仍 `PENDING` 记 error 并 dispose）→ 全部插件挂载后 `await ctx.db.initialize()`（引擎创建 + 内置/已登记定义物化 + 一次性 JSON→SQLite 迁移 + 触发 `onReady` 回调）→ `server.js` 调 `setupRoutes(app)` 仅登记 404/错误 tail 层 → listen。
 
-**前端**：页面加载 `/web/kernel.js` → 从 `location.pathname` 解析模块 id → `fetch("/web/front.json")` → 过滤 `enabled !== false` 且 target 匹配的条目 → 建前端 root、provide `ui/api/state` → 逐个 `await import(...)` + `ctx.plugin()` → 全部完成后 emit `kernel:ready` → 对当前模块 id 调 `ui.render`。
+**前端**：页面加载 `/web/kernel.js` → 从 `location.pathname` 解析模块 id → `fetch("/web/front.json")` → 过滤 `enabled !== false` 且 target/pages 匹配的条目 → `createFrontendRoot()` 安装 `ui/api/state` 三个 Service → 逐个 `await import("/m/<id>/front/plugin.js")` + `await ctx.plugin(exported, entry.config)`（若 fiber 为 `PENDING`：解析未满足的 inject、`dispose` 并记入 errors，继续后续条目）→ 全部完成后 emit `kernel:ready` → 对当前模块 id 调 `ui.render`。`assemblePage` 返回 `{ ctx, errors, dispose }`。
 
 ### 1.4 组件类插件形态（L2，P11）
 
-组件类插件是**纯前端资产**：没有 `index.html`、没有后端 `plugin.js`，也不进 `modules/modules.json` / `server/plugins.json`、不进导航；只在 `web/front.json` 有一条 `kind:"component"` 条目。
+组件类插件是**纯前端资产**：没有 `index.html`、没有后端 `plugin.js`，也不进 `server/plugins.json`、不进导航；只在 `web/front.json` 有一条 `kind:"component"` 条目。
 
 ```
 modules/component-<名>/
@@ -73,8 +75,9 @@ modules/component-<名>/
 | 注册 API | `ctx.ui.register({ key, component })` | `ctx.ui.registerComponent(name, factory)` |
 | 注册表 | 页面表（key 必须 = 模块 id） | 组件表（name 自由命名，建议 kebab-case） |
 | 自动渲染 | kernel 按 URL 自动 `render` | **永不自动渲染**，只在页面 component 显式 `ctx.ui.component(name)` 取用时实例化 |
-| 清单条目 | `web/front.json` + `modules.json` + `plugins.json` | **仅** `web/front.json`：`{ kind: "component", pages: [...] }` |
-| 资源放行 | 由页面模块条目决定 | `kind:"component"` 且 `enabled !== false` 是 `/m/component-*/**` 可被静态服务的**白名单依据**（`server/routes/module-routes.js` 的 `resolveComponentDir`，fail closed：禁用即不服务） |
+| 清单条目 | `web/front.json` + `server/plugins.json` | **仅** `web/front.json`：`{ kind: "component", pages: [...] }` |
+| 资源放行 | 由页面模块条目决定 | `kind:"component"` 且 `enabled !== false` 是 `/m/component-*/**` 可被静态服务的**白名单依据**（`modules/core-module-gateway/plugin.js` 的 `resolveComponentDir`，fail closed：禁用即不服务） |
+| 生命周期 | `register` 绑定调用方 fiber，卸载自动注销 | `registerComponent` 绑定调用方 fiber，卸载自动注销（仅当当前登记 owner 仍为该 fiber） |
 
 跨页命中：`pages` 决定被哪些页面加载（`web/loader.mjs` 的 `matchPage`，缺省 = 只匹配 target 自身 id）；`enabled:false` 不 import、前端代码不下载。
 
@@ -109,8 +112,8 @@ modules/component-<名>/
 ```js
 module.exports = {
   name: "my-feature",              // string，可省略（loader 以清单 target 的 id 兜底）
-  inject: ["db", "server", "modules"], // array 或单个 string（如 "db"），可省略
-  // Config: <StandardSchemaV1>,   // 可选：声明后清单 config 会先过校验
+  inject: ["db", "server", "modules"], // 只能是数组或对象；cordis rc.9 不支持字符串形式，可省略
+  // Config: <StandardSchemaV1>,   // 可选：声明后清单 config 由 Cordis 校验/归一化
   apply(ctx, config) { /* ... */ },
 };
 ```
@@ -118,72 +121,87 @@ module.exports = {
 | 字段 | 类型 | 说明 |
 |------|------|------|
 | `name` | `string` | 插件名；省略时以 `plugins.json` 条目 target 的 id 兜底 |
-| `inject` | `string \| string[]` | 依赖的服务名。**不在白名单内的名字 → 该插件被跳过挂载，计入 errors，serverLog 报 error，不阻断启动**（防止 cordis fiber 永久 PENDING 死锁） |
-| `Config` | StandardSchema | 可选 config 校验器；不声明时清单条目的 `config` 原样透传 |
-| `apply` | `(ctx, config) => void` | 插件主体。**`ctx.server.route()` 必须在 apply 的同步窗口内完成调用**（loader 顺序 await 保证单变量 scope 无交错） |
+| `inject` | `string[] \| object` | 依赖的服务名（**数组或对象**；字符串形式不被支持）。**无静态白名单**：服务依赖由 Cordis 原生等待——未提供的服务让 fiber 停在 `PENDING`；启动装配允许先挂的依赖方等待清单后方 provider（`ctx.provide` / `Service`）提供后自动唤醒；全部挂载后仍 `PENDING` 的 fiber 记 error、移除并 dispose（不阻断其余插件）；管理面热挂默认拒绝 `PENDING`（直接清理） |
+| `Config` | StandardSchema | 可选 config 校验器：Cordis 在初次 `ctx.plugin(exported, config)` 与 `fiber.update(config)` 同一条路径上校验/归一化；不声明时清单 `config` 原样透传 |
+| `apply` | `(ctx, config) => void` | 插件主体。路由 scope 绑定调用方 fiber：**推荐在 apply 内调用 `ctx.server.route()`，也支持异步/回调中注册**；不再有「apply 同步窗口」硬约束 |
 
-白名单集合 = 内置 `{ server, db, modules, assembly }` ∪ `server/plugins.json` 各条目 `provides: [...]` 声明的服务名。插件间依赖：先行插件在清单声明 `provides` 并 `ctx.provide(name, value)`，后行插件 inject 该名字。
+内建后端服务：`server` / `db` / `modules` / `paths` / `manifest` / `assembly`。插件间依赖：provider 在 `apply` 内 `ctx.provide(name, value)`（或以 Cordis `Service` 子类提供），依赖方在 `inject` 声明该名字即可；清单条目的 `provides` 可保留但不再参与任何白名单校验。
+
+**自包含约束**：本文件与同目录兄弟模块只能 `require` Node 内置模块、同目录相对模块，或使用 `ctx` 注入服务；不得 `require` 项目内 `server/`、跨目录相对路径或 npm 包（`plugin-isolation.test.js` 守门）。
 
 ### 2.2 `ctx.server`
 
 ```js
 ctx.server = {
   app,                                 // y-router 实例（createApp 产物）
-  route(cb),                           // 注册进 per-plugin 路由 scope
-  log(...args),                        // 等价 serverLog
+  multer,                              // 打包内置的 multer 中间件（外置插件不能 require npm 包）
+  multerVersion,                       // multer 版本号字符串
+  route(cb),                           // 注册进调用方 fiber 的路由 scope
+  log(...args),                        // 等价 serverLog：log(msg, "info"|"warn"|"error") 或 log(...args)
+  sendFile(req, res, filePath),        // 发文件（no-cache + ETag/Last-Modified + 304）；成功 true / 失败 false
+  drainScope(name, opts), resumeScope(name), removeScope(name), // 生命周期（装配器/管理面使用）
 };
 ```
 
-**`route(cb)`**：`cb = (app, { dbManager, serverLog, dataDir }) => void`，在回调内同步完成全部路由注册。
+**`route(cb)`**：`cb = (scope, { db, serverLog, dataDir }) => void`。
 
 | 参数/成员 | 说明 |
 |-----------|------|
-| `app` | 路由注册面：`app.get/post/put/delete(path, handler...)`、`app.use(path, subRouter)`；handler 为 Connect 风格 `(req, res, next)`，支持中间件数组与 4 参错误处理 `(err, req, res, next)` |
-| `dbManager` | 数据库管理器（同 `ctx.db` 的底层，供原 Express 时代代码直迁） |
-| `serverLog` | 结构化日志函数：`serverLog(msg, level?)`，level 可为 `"error"` 等 |
+| `scope` | 路由注册面，与 Express app 同面：`scope.get/post/put/delete/all(path, handler...)`、`scope.use(path, subRouter/handler...)`；handler 为 Connect 风格 `(req, res, next)`，支持中间件数组与 4 参错误处理 `(err, req, res, next)` |
+| `db` | 即 `ctx.db` 服务（`get` / `init` / `exists` / `sql` / `define`…） |
+| `serverLog` | 结构化日志函数：`serverLog(msg, level?)`，level 可为 `"error"` / `"warn"` 等 |
 | `dataDir` | 数据目录绝对路径（`resource/` 的解析结果，便携模式随 env 变化） |
 
 **scope 语义**（理解热插拔的关键）：
 
-- 每次 `route()` 的注册进入名为 `plugin:<id>` 的 scope；插件卸载 = `removeScope` **物理删除**这些路由层（后续请求立即 404），不是逻辑屏蔽
-- 卸载前执行**请求排空**：该 scope 标记 draining → 命中其路由的新请求得到 `503 {"error":"plugin <id> is reloading"}` + `Retry-After: 1` → 在飞请求全部完成后才 dispose（超时 `Y_STAGE_DRAIN_TIMEOUT_MS`，默认 15000ms，强制降级并告警）
-- 重挂（reload/改 config）时层序自动修正：新路由层会被搬回 404 兜底之前的正确位置（K16），`/api/modules` 投影顺序保持不变（K17）
-- 同一插件的管理操作按 id **promise 链串行化**：并发 toggle/reload 不会交错出"三态不一致"
+- **归属由调用方 fiber 推导**：loader 包装的插件在 `apply` 开头绑定稳定名 `plugin:<id>`；未经包装直接 `ctx.plugin` 的插件自动取 `plugin:auto:<fiber.uid>`；父级 fiber 的绑定可被子插件继承。子插件继承父 scope 时卸载只移除自己登记的层（`removeOwnerLayers`），父 scope/兄弟层不受影响。
+- 首次在该 fiber 注册时经 `ctx.effect` 挂清理；fiber dispose → `removeScope` **物理删除**该 scope 全部 layer（后续请求立即 404），不是逻辑屏蔽。`route()` 支持在 `apply` 内同步注册，也支持异步/回调中稍后注册——仍归属发起调用的插件 fiber。
+- 卸载前执行**请求排空**：该 scope 标记 draining → 命中其路由的新请求得到 `503 {"error":"plugin <id> is reloading"}` + `Retry-After: 1`（HEAD 无体）→ 在飞请求全部完成后才 dispose（超时 `Y_STAGE_DRAIN_TIMEOUT_MS`，默认 15000ms，强制降级并告警）。
+- **微窗口拦截**：重挂/Config 更新间隙（层已 `removeScope` 而 `resumeScope` 尚未执行）命中该 scope 原路由模式的请求也返回 503（`Retry-After: 1`），不会落 404；`resumeScope` 清除 draining 与模式快照。
+- **tail 层**：404/错误兜底（`server/routes/index.js` 的 `handle404`/`handleErrors`）注册在 `router.tailLayers`，永远在主层（含热重挂的插件层）之后分发——不再存在「新路由层被旧 404 抢先」或需要搬层的问题；`/api/modules` 顺序由 `ctx.modules` 首见序墓碑保持。
+- 同一插件的管理操作（toggle / reload / setConfig）按 id **promise 链串行化**：并发操作不会交错出"三态不一致"；`toggleFront` 使用独立串行键 `"__front__"`。
 
-**禁止事项**：`scope.use(fn)`（无路径中间件）——排空按路径模式拦截，pathless 层无锚点（当前内核已防御：pathless 层不参与拦截匹配，但作为约定仍禁止）。
+**禁止事项**：`scope.use(fn)`（无路径中间件）——排空按路径模式拦截，pathless 层无锚点（当前内核已防御：pathless 层不参与模式快照，但作为约定仍禁止）。
 
 ### 2.3 `ctx.db`
 
 ```js
 ctx.db = {
-  define(defs),          // defs: [{ name: string, defaultValue: object }]
-  get(name),             // → lowdb v1 兼容文档对象
+  define(defs),          // defs: [{ name: string, defaultValue: object }]；自动绑定调用方 fiber
+  get(name), init(name, defaultValue), exists(name),
   sql(q, params),        // 原生 SQL 查询
-  exists(name),          // → boolean
+  definitions(),         // 内置 + 已登记定义（同名后注册覆盖内置）
+  initialize(),          // 引擎创建 + 全部定义物化 + 一次性 JSON→SQLite 迁移（幂等；装配器统一调用）
+  ready,                 // 引擎/定义物化是否完成（boolean）
+  onReady(fn),           // 就绪回调：已就绪立即执行；未就绪入队，initialize 后执行
+  manager,               // 底层 dbManager（测试/--test 用）
 };
 ```
 
 | API | 参数 | 返回/行为 |
 |-----|------|-----------|
-| `define(defs)` | `[{ name, defaultValue }]` | 声明模块数据库。`INSERT OR IGNORE` 幂等；默认值**不覆盖**已有数据（优先读 docs 行）。装配早于建库时仅登记，统一初始化时补写 |
+| `define(defs)` | `[{ name, defaultValue }]` | 声明模块数据库（登记进 `DbService`，归属调用方 fiber）。`INSERT OR IGNORE` 幂等；默认值**不覆盖**已有数据。装配期引擎未就绪只登记，由 `initialize()` 统一物化；**热挂（`ready` 后）立即 `materializeDefinition` 物化**。插件卸载时注销本 fiber 登记的定义（同名后注册 owner 不被误删），**SQLite 数据保留** |
+| `onReady(fn)` | 回调函数 | 启动期数据库操作的表达方式：`ready` 后立即执行，否则排队在 `initialize()` 完成后执行；回调可返回 cleanup（随调用方 fiber 回收）；单个回调抛错只记日志 |
 | `get(name)` | 数据库名 | lowdb v1 兼容对象：`getState()` / `setState(obj)` / `write()` / `set(path, val)` / `push(path, val)` 链式可用（`.set().set().write()` 为合法用法） |
+| `init(name, defaultValue)` | 数据库名 + 默认值 | 取库，不存在时创建并写入默认值 |
 | `sql(q, params)` | SQL 语句 + 参数 | 直查 SQLite |
 | `exists(name)` | 数据库名 | 是否已存在 |
+| `definitions()` | — | 内置 10 库 + 模块登记定义合并结果（`name → def`） |
 
-存储位置：`resource/sqlite/y-stage.sqlite`（单文件，sql.js WASM 引擎，无需安装数据库）。插件停用/卸载**不删数据**。
+存储位置：`resource/sqlite/y-stage.sqlite`（单文件，sql.js WASM 引擎，无需安装数据库）。插件停用/卸载**不删数据**。底层 `server/database.js` 仍导出 `dbManager`、`databases`、`createDbManager`、`materializeDefinition`、`openDatabase`，不再有 `registerModuleDatabases` / 全局 `moduleDatabases`。
 
 ### 2.4 `ctx.modules`
 
 ```js
 ctx.modules = {
-  registerPage(page),    // 注册页面元数据
-  unregister(id),        // 注销（从 /api/modules 与导航中消失）
-  list(),                // 当前全部页面投影
-  get(id),               // 单条查询
+  registerPage(page),    // 注册页面元数据（自动绑定调用方 fiber，卸载自动注销）
+  unregister(id),        // 显式注销（从 /api/modules 与导航中消失）
+  list(),                // 当前全部页面投影（7 字段，自动补 route）
+  get(id),               // 单条原始元数据查询
 };
 ```
 
-**`registerPage(page)`** 参数（7 字段，与 `modules/modules.json` 中本模块条目**逐字段一致**——selfcheck A3 双源 parity 断言把关）：
+**`registerPage(page)`** 参数（7 字段；页面元数据的**唯一来源**——旧 `modules/modules.json` 已删除，`/api/modules` 与管理页投影均由 `ctx.modules.list()` 直接生成，selfcheck A3 校验投影与顺序）：
 
 | 字段 | 类型 | 说明 |
 |------|------|------|
@@ -194,23 +212,57 @@ ctx.modules = {
 | `nav` | `string[]` | 出现在哪些导航页：`"index"` / `"select"` / `"games"` 的子集；`[]` 不进导航 |
 | `order` | `number` | 导航内排序，小在前 |
 
-投影时自动补 `route: "/m/<id>/"`。**必须**配套 `ctx.effect(() => () => ctx.modules.unregister(id))`，保证停用后从 `/api/modules` 消失。
+投影时自动补 `route: "/m/<id>/"`。输出顺序 = 插件挂载顺序（即 `server/plugins.json` 顺序，与历史 `modules.json` 顺序一致）；首见 id 记入墓碑表，禁用→启用重新注册后仍回原位。**无需**再手写 `ctx.effect(() => () => ctx.modules.unregister(id))`——`registerPage` 自动登记清理，卸载时仅当当前登记 owner 仍为该 fiber 才注销（防误删后注册者）。
 
-### 2.5 `ctx.assembly`（管理面服务，一般只有 plugin-manager 使用）
+### 2.5 `ctx.assembly`（装配控制服务，管理面使用）
 
 ```js
 ctx.assembly = {
-  status(),                    // → { manifest, fibers, errors, baseOrder, baseLayerCount, ... }
-  toggle(id, enabled),         // → { ok, persisted }  启停（排空→dispose→按需重挂）
-  reload(id),                  // → { ok }             require.cache 逐出 + 重挂
-  setConfig(id, config),       // → { ok, persisted }  写清单 config + 热重装
+  status(),                    // → { backend: [...], front: [...] }
+  toggle(id, enabled),         // → { ok, persisted }  写清单 + 排空/挂载或卸载
+  reload(id),                  // → { ok, error? }     排空 → 逐出插件目录 require 缓存 → 重挂
+  setConfig(id, config),       // → { ok, persisted }  写清单 config + Cordis fiber.update(config)
   toggleFront(id, enabled),    // → { ok, persisted }  写 web/front.json（前端插件，刷新生效）
+  mountPlugin(id, config, opts), unmountPlugin(id, opts), // 装配器/热挂底层入口
 };
 ```
 
-`persisted:false` 仅在清单文件不可写时出现（通用写权限警示）。自保护：对 plugin-manager 自身执行禁用/重载/改 config 一律 400。
+- `status()` 直接由 `ctx.manifest` 读清单 + `ctx.manifest.metaByTarget()` 富化：后端条目 `{ id, name, icon, kind:"plugin", enabled, mounted, error, config, label? }`，前端条目 `{ id, name, icon, enabled, kind, label?, group? }`；`label` / `group` 不再由 plugin-manager 读盘补入。
+- `setConfig` 走 Cordis 原生 `fiber.update(config)`（与初次挂载共用 `Config` 校验/归一化；保持 fiber 身份、自动回收旧效果并以新 config re-apply），期间排空 scope、完成后 `resumeScope`。
+- `reload` 逐出**整个插件目录**的 `require.cache`（含 `./scanner` / `./routes` 等兄弟模块）后重新 require + `ctx.plugin`。
+- `persisted:false` 仅在清单文件不可写时出现（通用写权限警示）。`toggle` / `reload` / `setConfig` 按 id 串行；自保护（对 plugin-manager 自身操作一律 400）由 `plugin-manager` 插件实现，非内核特权。
 
-### 2.6 HTTP 处理器环境（垫片语义）
+### 2.6 `ctx.paths`
+
+```js
+ctx.paths = {
+  resolve(),                    // → 当前 dev/portable 解析结果
+  appRoot(), pluginsDir(), resourceDir(), jsonDir(), sqliteDir(),
+  sqliteFile(), musicsDir(), modulesDir(),
+  backendManifestPath(), frontManifestPath(),
+  isPortable(), portable(),
+  joinPath(...segments), safeJoin(base, ...segments), safeBasename(name), assertSafeId(id),
+};
+```
+
+替代插件直接 `require("../../server/paths.cjs")` 或 `utils` 的路径/安全工具；解析规则仍由 `server/paths.cjs` 与 `server/utils.js` 经依赖注入提供（dev/portable 双模式铁门用例不变）。
+
+### 2.7 `ctx.manifest`
+
+```js
+ctx.manifest = {
+  backendPath(), frontPath(),                 // 当前解析到的清单路径（含测试改道）
+  readBackend(), readFront(),                 // 解析失败 → null
+  entriesOf(manifest), entryIdOf(entry),
+  metaByTarget(manifest),                     // id → { label?, group? }
+  mutateBackend(id, mutateEntry),             // 重读磁盘 → 只改目标条目 → 原子整包写回
+  mutateFront(id, mutateEntry), persistFront(data),
+};
+```
+
+清单写入为**原子写**（先写 `<file>.tmp` 再 rename；rename 失败退回直写并清理临时文件）；后端清单磁盘重读失败时退回最近一次成功快照整包写并告警，前端清单无内存快照兜底。清单是外部输入（便携形态 `plugins/` 可写），loader 仍对 id 做 slug 校验后才拼路径/require。独立单测：`server/cordis/services/manifest.test.js`。
+
+### 2.8 HTTP 处理器环境（垫片语义）
 
 handler 写法与 Express 子集一致，由 `server/http/shim.js` 提供。**能用与不能用的**：
 
@@ -218,23 +270,30 @@ handler 写法与 Express 子集一致，由 `server/http/shim.js` 提供。**�
 |------|------|------|
 | `res` 链式 | `res.status(n).set(k,v).type(mime).json(obj).send(body).end()` | `send(string)` → `text/html; charset=utf-8`；`send(Buffer)` 保型；`redirect(url)` 带 `Vary: Accept` 协商 |
 | `req` | `req.params`（**URL 解码**）、`req.query`、`req.path`（**保持原始编码**——注意与 params 的不对称是 Express 语义）、`req.originalUrl`、`req.body`、`req.headers` | `:param` 路径参数 + `*` 通配 + 尾斜杠宽容匹配 + 大小写不敏感 |
-| 全局中间件 | `cors`（最先，预检 204）、`body-parser`（JSON，limit 5MB）、`multer`（50MB，仅音乐上传路由） | 直接 `next(e)` |
+| 全局中间件 | `cors`（最先，预检 204）、`body-parser`（JSON，limit 5MB）；上传中间件由 `ctx.server.multer` 提供（50MB 档，仅音乐上传路由等按需使用） | 直接 `next(e)` |
 | 错误处理 | `next(err)` → 4 参错误分发 → 穷尽后 500 JSON | malformed JSON → 500 |
-| 明确不存在 | ETag/304、自动 OPTIONS 应答（无 Origin 裸 OPTIONS 落 404）、`res.sendFile/download/cookies/render`、`express.static` | 静态文件走共享层；需要发文件用 `res.send(Buffer)` 或流 |
-| 404 兜底 | JSON/文本形式 `Cannot <METHOD> <path>` | 依赖 `req.originalUrl` |
+| 明确不存在 | 自动 OPTIONS 应答（无 Origin 裸 OPTIONS 落 404）、`res.sendFile/download/cookies/render`、`express.static` | 发文件用 `ctx.server.sendFile(req, res, filePath)`（含 `Cache-Control: no-cache` + ETag/304）；其余静态文件走 `static.js` / `core-module-gateway` 插件 |
+| 404 兜底 | 文本 `Cannot <METHOD> <path>`（`handle404` tail 层） | 错误兜底 `handleErrors` 同在 tail 层，永远晚于全部主层 |
 
-### 2.7 生命周期与卸载语义
+### 2.9 生命周期与卸载语义
 
 ```
-apply(ctx) 同步窗口
-  └─ ctx.server.route() 注册 → scope "plugin:<id>"
-停用（toggle off / 清单移除）
+apply(ctx) —— 调用方 fiber 绑定 scope "plugin:<id>"（未包装则自动 plugin:auto:<uid>）
+  └─ ctx.server.route() 注册（同步或异步均可，始终归属调用方 fiber）
+  └─ ctx.db.define() 登记定义（归属调用方 fiber；ready 后立即物化）
+  └─ ctx.modules.registerPage() 登记页面（归属调用方 fiber）
+  └─ ctx.db.onReady(fn) 入队（initialize 后执行）或立即执行
+停用（toggle off）
   ├─ 标记 draining：命中本插件路由的新请求 → 503 + Retry-After: 1
   ├─ 等在飞请求归零（Y_STAGE_DRAIN_TIMEOUT_MS，默认 15000，超时强制降级并 warn）
-  └─ dispose（cordis effect 逆序回收）→ scope 路由物理移除 → 后续 404（正确语义）
-重载（reload / 改 config）
-  └─ 同上排空 → require.cache 逐出该插件的磁盘文件 → 重新 require + apply
-     → 重挂期间微窗口内原路径请求 503（而非 404）→ finally resumeScope
+  └─ dispose（cordis effect 逆序回收：路由 removeScope、定义注销、页面注销、onReady 出队）
+     → scope 路由物理移除 → 后续 404（正确语义）；SQLite 数据保留
+热重载（reload，真实文件改盘）
+  └─ 排空 → dispose → 逐出插件目录 require 缓存 → 重新 require + ctx.plugin
+     → 间隙微窗口内原路径请求 503（而非 404）→ finally resumeScope
+改 config（setConfig）
+  └─ 排空 → fiber.update(config)（Cordis Config 校验/归一化 + 同 fiber 重启 re-apply）
+     → 间隙微窗口 503 → finally resumeScope
 ```
 
 约束：同一插件对象重复 `ctx.plugin()` 会叠加 fiber（cordis K2）——loader 已防，插件作者无需处理但**不要在模块顶层做有副作用的单例注册**；`fiber.dispose()` 是异步的（K6），loader 全程 await。
@@ -248,7 +307,7 @@ apply(ctx) 同步窗口
 ```js
 export default {
   name: "my-feature-front",     // string，可省略
-  inject: ["ui", "api"],        // 白名单：ui / api / state；可省略或传单个 string
+  inject: ["ui", "api"],        // 只能是数组或对象；前端内建服务 ui / api / state
   apply(ctx) {
     ctx.ui.register({ key: "my-feature", component });
   },
@@ -256,8 +315,9 @@ export default {
 ```
 
 - **`key` 必须 = 模块 id**：内核装配完成后按 `location.pathname` 解析出的 id 调 `ui.render`，key 不匹配则页面显示"插件未启用"占位
-- `inject` 含未知服务名 → 该插件被跳过（防 cordis fiber PENDING 死锁），错误计入装配 errors
+- `inject` 只能是数组或对象（cordis rc.9 不支持字符串形式）；服务依赖由 Cordis 原生等待：未提供的服务让 fiber 停在 `PENDING`，`assemblePage` 在挂载后检测 `PENDING` → 解析未满足的 inject、`dispose` 该 fiber 并把错误计入 `errors`，继续后续条目
 - 插件文件**不要 import 内核**（`/web/kernel.js`）或任何 Node 模块；需要拆分就用同目录相对 import（`./view.js`）
+- 前端内核服务 `ctx.ui` / `ctx.api` / `ctx.state` 均为 Cordis `Service` 类（`web/ui.mjs` / `api.mjs` / `state.mjs`），注册类 API 自动绑定调用方 fiber
 
 ### 3.2 `ctx.ui`
 
@@ -269,21 +329,26 @@ ctx.ui = {
   render(key, meta, container),
   // ---- 组件表（P11：页面显式取用，永不被 kernel 自动渲染）----
   registerComponent(name, factory),
+  unregisterComponent(name),
   component(name),        // → factory | null
   listComponents(),       // → string[]（插入序快照）
+  // ---- 生命周期 ----
+  dispose(),              // 卸载当前渲染（cleanup + current=null，幂等，不清注册表）
 };
 ```
 
 | API | 参数 | 行为 |
 |-----|------|------|
-| `register` | `key: string`；`component: (el, meta, ctx) => cleanup \| void` | 注册页面组件。`el` = 容器元素（`#plugin-root`）；`meta` = front.json 条目的 `config`（缺省 `null`）；`ctx` = 前端 Context（`ctx.on/emit` 可用） |
-| `unregister` | `key` | 注销并触发其 cleanup |
+| `register` | `key: string`；`component: (el, meta, ctx) => cleanup \| void` | 注册页面组件，记录调用方 fiber 为 owner 并登记 `ctx.effect`（卸载自动注销，仅当当前登记 owner 仍为该 fiber）。`el` = 容器元素（`#plugin-root`）；`meta` = front.json 条目的 `config`（缺省 `null`）；`ctx` = 前端 Context（`ctx.on/emit` 可用） |
+| `unregister` | `key` | 注销页面；若该 key 正是当前渲染：先调其 cleanup，再清空容器 |
 | `render` | `key, meta, container` | 未注册 → 渲染占位 `<div class="plugin-placeholder">插件未启用…</div>`；重复 render **先调用旧 cleanup**；组件抛错 → 捕获、降级渲染占位并 console.error（不会白屏） |
-| `registerComponent` | `name: string`（建议 kebab-case）；`factory: (hostEl, props, ctx) => cleanup \| void` | 注册组件工厂；同 name **后注册覆盖先注册**；name 非字符串/空串或 factory 非函数 → 抛错。主题插件用 `theme:<id>` 前缀名（主题管理页按该前缀枚举发现主题卡，见 1.5） |
+| `registerComponent` | `name: string`（建议 kebab-case）；`factory: (hostEl, props, ctx) => cleanup \| void` | 注册组件工厂，记录 owner 并登记 `ctx.effect`；同 name **后注册覆盖先注册**；name 非字符串/空串或 factory 非函数 → 抛错。主题插件用 `theme:<id>` 前缀名（主题管理页按该前缀枚举发现主题卡，见 1.5） |
+| `unregisterComponent` | `name` | 显式注销组件工厂（`components.delete(name)`） |
 | `component` | `name` | 返回工厂本体；未注册或非字符串名 → **`null`**（调用方据此优雅降级，不抛错） |
 | `listComponents` | — | 已注册组件名的**插入序快照**（防御性拷贝，调试/管理页/单测断言用） |
+| `dispose` | — | 卸载当前渲染（调用 cleanup、`current=null`，异常上报不阻断）；幂等；不触碰注册表 |
 
-**两张表互不覆盖**：页面表 key = 模块 id（kernel 按 URL 查表 render），组件表 name 自由命名、**永不被 kernel 自动渲染**。本期不提供 `unregisterComponent`——组件生命周期 = 页面生命周期（`front.json` 的 enabled 决定是否 import，热替换 = 刷新页面），刷新即重建整个 ctx。
+**两张表互不覆盖**：页面表 key = 模块 id（kernel 按 URL 查表 render），组件表 name 自由命名、**永不被 kernel 自动渲染**。生命周期由 Cordis fiber 驱动：插件 fiber 卸载时自动注销其页面/组件登记（仅当当前登记 owner 匹配）；被注销的页面若正是当前渲染，先 cleanup 再清空容器。`ctx.ui.dispose()` 只卸载当前渲染；`assemblePage` 返回的 `dispose()` 会先 `ctx.ui.dispose()` 再逆序释放已挂 fiber。
 
 **cleanup 契约**：返回的函数在"同容器再次 render"或"unregister 当前 key"时被调用（抛错被吞并 console.error，不阻断新渲染）。事件监听一律 `addEventListener(type, handler, { signal })` + `AbortController`，cleanup 里 `abort()`；定时器/rAF/audio 也应在 cleanup 中清理。组件实例的 cleanup 由取用方持有与释放（见 3.8 的 `mountFromConfig`）。
 
@@ -298,8 +363,8 @@ ctx.api = {
 ```
 
 - `path` 一律 **origin 相对路径**（`/api/...`）——部署到任意端口/子路径无需改代码
-- 非 2xx：抛 `Error`，`err.status` 为状态码（前端按需 try/catch）
-- 纯文本响应回退为 `{ text }` 形态
+- 非 2xx：抛 `Error`，`err.status` 为状态码（错误文案含响应体前 200 字符；前端按需 try/catch）
+- 响应优先按 JSON 解析，失败回退原文（**string**，如纯文本「保存成功」）；`ApiService` 测试可经 `deps.base` 注入前缀
 
 ### 3.4 `ctx.state`
 
@@ -310,15 +375,15 @@ ctx.state = {
 };
 ```
 
-跨插件内存键值。监听：`ctx.on("state:changed", (payload) => {...})`。
+跨插件内存键值（`StateService`，仅内存态，刷新即清空；持久化走双写模式）。`set` 时经安装期 root ctx 广播，监听：`ctx.on("state:changed", (payload) => {...})`。
 
 ### 3.5 事件
 
 | 事件 | 载荷 | 时机 |
 |------|------|------|
-| `kernel:ready` | `{ moduleId }` | 全部插件挂载完成后、`ui.render` 之前 |
-| `state:changed` | `{ key, val }` | `ctx.state.set` 时 |
-| `plugins.updated` | 装配快照 | 后端管理操作成功后（预留事件，当前无前端订阅者） |
+| `kernel:ready` | `{ moduleId }` | 全部插件挂载完成、`ui.render` 之前 |
+| `state:changed` | `{ key, val }` | `ctx.state.set` 时（经 root ctx 广播） |
+| `plugins.updated` | 装配快照 | 后端管理操作成功后（`ctx.emit("plugins.updated", status())`，预留事件，当前无前端订阅者） |
 
 ### 3.6 页面结构（`index.html`）
 
@@ -373,7 +438,7 @@ statusEl.innerHTML = icon("circle-check", { size: 16 }) + " 已保存";
 
 - **禁止新增 emoji 图标**，**禁止在模块内自建图标字典或内联复制 SVG path**——图标只有 `web/icons.mjs` 一份事实来源。CSS 伪元素 `content:"…"` 无法承载图标，改由真实 DOM 节点（`icon()` 输出）承载。
 - **缺失图标**：把准确的 Tabler path 追加进 `web/icons.mjs` 的 `ICON_PATHS`（键自动并入 `ICON_NAMES`），然后跑 `node web/icons.test.js`；该测试校验需求清单、SVG 统一规格、边界行为，并扫描 `modules/**` 中引用本基座的文件、报告缺失图标名。
-- 模块元数据 `registerPage({ icon })` 与 `modules/modules.json` 的 `icon` 填图标名（`ICON_NAMES` 成员），两处必须一致（见 2.4）。
+- 模块元数据只在 `ctx.modules.registerPage({ icon })` 声明（单一来源）；`icon` 填 `ICON_NAMES` 成员图标名（见 2.4）。
 
 ### 3.8 L1 共享资产与页面装配器（P11）
 
@@ -440,17 +505,16 @@ const mounted = mountFromConfig({
 
 ## 4. 结构参考
 
-### 4.1 三份清单
+### 4.1 两份装配清单与页面元数据
 
-**`server/plugins.json`**（后端装配）：
+**`server/plugins.json`**（后端装配，顶层 `{ plugins: [...] }`；未知顶层字段透明）：
 
 ```json
 {
-  "provider": { "server": "y-router", "db": "sqlite" },
   "plugins": [
     { "target": "modules/drag", "enabled": true,
       "config": { "totalCount": 12 },
-      "provides": [] }
+      "label": "Drag 式比赛" }
   ]
 }
 ```
@@ -459,15 +523,14 @@ const mounted = mountFromConfig({
 |------|------|------|
 | `target` | ✔ | `"modules/<id>"` |
 | `enabled` |  | 默认 true；`false` = 不挂载（路由/页面 404，SQLite 数据保留） |
-| `config` |  | 透传为 `apply(ctx, config)` 第二参（声明了 `Config` schema 则先校验） |
-| `provides` |  | 本插件向其他插件提供的服务名数组（并入 inject 白名单动态集合） |
-| `label` |  | 可选中文名（插件管理页显示与搜索命中，缺省回退 id；如 music-library 的「音乐库（扫描 / 上传 / 回收）」）；loader 对未知字段透明，由 plugin-manager 透传进 `GET /api/plugins` 快照 |
+| `config` |  | 透传为 `apply(ctx, config)` 第二参（声明了 `Config` schema 时由 Cordis 校验/归一化；初次挂载与 `fiber.update` 同路径） |
+| `label` |  | 可选中文名（插件管理页显示与搜索命中，缺省回退 id；如 music-library 的「音乐库（扫描 / 上传 / 回收）」）；由 `ctx.manifest.metaByTarget()` 汇总、`ctx.assembly.status()` 直接输出 |
+| `provides` |  | 旧字段：可保留但**不再有校验/白名单作用**；插件间服务依赖一律用 Cordis `ctx.provide` + `inject` |
 
-**`web/front.json`**（前端装配）：
+**`web/front.json`**（前端装配，顶层 `{ plugins: [...] }`；未知顶层字段透明）：
 
 ```json
 {
-  "provider": { "ui": "dom" },
   "plugins": [
     { "target": "modules/drag", "enabled": true,
       "config": { "keepBg": true },
@@ -484,15 +547,17 @@ const mounted = mountFromConfig({
 | `enabled` | `false` = 不 import，**前端代码不下载**（效果等同没有该 script） |
 | `config` | 作为 `component(el, meta)` 的 `meta` 传入；页面条目用它声明组件装配（`compose` / `slots` / `components`，见 3.8） |
 | `pages` | 可选；覆盖默认的"target 即本模块页"匹配，用于跨页插件 |
-| `kind` | 组件类插件填 `"component"`——既是分类标记，也是服务端放行 `/m/component-*/**` 静态资源的**白名单依据**（`resolveComponentDir` 要求 `kind === "component"` 且 `enabled !== false`，fail closed；见 1.4） |
-| `label` | 可选中文名（插件管理页显示与搜索命中，缺省回退 id）；loader 对未知字段透明（内核零改动），`GET /api/plugins` 快照由 plugin-manager 读清单原文件透传，前端 toggle 写回整包保留未知字段 |
+| `kind` | 组件类插件填 `"component"`——既是分类标记，也是服务端放行 `/m/component-*/**` 静态资源的**白名单依据**（`core-module-gateway` 插件的 `resolveComponentDir` 要求 `kind === "component"` 且 `enabled !== false`，fail closed；见 1.4） |
+| `label` | 可选中文名（插件管理页显示与搜索命中，缺省回退 id）；由 `ctx.manifest.metaByTarget()` 汇总、`ctx.assembly.status()` 直接输出；前端 toggle 写回整包保留未知字段 |
 | `group` | 仅主题组核心条目：`{ "name": "组显示名", "members": ["成员插件id", …] }`——name 为插件管理页组卡显示名（缺省回退组 id）；members 为显式成员声明（可选的未来适配，成员仍可纯靠 `component-<组id>-` 命名约定自动发现、零登记；清单中不存在的 id 跳过） |
 
-组件类插件条目**只存在于 `web/front.json`**（不进 `modules/modules.json` / `server/plugins.json`、不进导航）；组件目录含 `index.html` 也无意义——kernel 不会自动渲染组件名。
+组件类插件条目**只存在于 `web/front.json`**（不进 `server/plugins.json`、不进导航）；组件目录含 `index.html` 也无意义——kernel 不会自动渲染组件名。
 
-**`modules/modules.json`**（页面元数据）：`{ "modules": [ { id, name, description, icon, nav, order } ] }`——与后端插件 `registerPage` 逐字段一致（脚手架自动双写），其中 `icon` 为 `web/icons.mjs` 的 `ICON_NAMES` 图标名。
+**页面元数据（无独立清单）**：唯一来源是后端插件 `apply` 内的 `ctx.modules.registerPage({ id, name, description, icon, nav, order })`；旧 `modules/modules.json` 已删除，脚手架也不再生成/追加页面元数据清单。`icon` 为 `web/icons.mjs` 的 `ICON_NAMES` 图标名。
 
-损坏容错：后端清单 JSON 损坏 → 整体回退 legacy 投影 + serverLog error，服务器照常启动；前端清单获取失败 → 按空清单装配（页面渲染占位，不白屏）。
+**来源与 Flush**：`ctx.manifest` 服务统一负责清单路径解析、读写、`metaByTarget` 富化与原子写（临时文件 + rename）；`Y_STAGE_PLUGINS_DIR` / `Y_STAGE_RESOURCE_DIR` 注入时即 `plugins/` 下真实文件。
+
+损坏容错：后端清单读取失败/缺 `plugins` 数组 → 不挂载任何插件（记录 error，服务器仍可启动）；`mutateBackend` 磁盘重读失败 → 退回最近一次成功快照整包写并告警；前端清单获取/解析失败 → 按空清单装配（页面渲染占位，不白屏）。
 
 ### 4.2 `/api/modules` 投影结构
 
@@ -501,20 +566,19 @@ const mounted = mountFromConfig({
   "icon": "trophy", "nav": ["select"], "order": 15, "route": "/m/drag/" }
 ```
 
-固定 7 字段、顺序 = modules.json 宇宙序（插件注册按 id 原位覆盖，不沉底）。
+固定 7 字段、顺序 = 插件挂载顺序 = `server/plugins.json` 顺序（与历史 `modules.json` 顺序一致）；`ctx.modules` 首见序墓碑保证禁用→启用后回到原位置（插件注册按 id 原位覆盖，不沉底）。
 
 ### 4.3 `/api/plugins` 快照结构（管理页数据源）
 
 ```json
-{ "backend": [ { "id", "name", "icon", "kind": "plugin|legacy", "enabled", "mounted", "error", "config", "label?" } ],
+{ "backend": [ { "id", "name", "icon", "kind": "plugin", "enabled", "mounted", "error", "config", "label?" } ],
   "front":   [ { "id", "name", "icon", "enabled", "kind", "label?", "group?" } ] }
 ```
 
-前端条目的 `kind` 是可选的分类元数据（P11 增量）：组件类插件为 `"component"`，普通页面条目为 `null`。`pkg` 单文件形态退役后（P6b）快照不再返回该字段。
-
-`label` / `group` 是可选的清单展示元数据：assembly 条目投影本身不含它们，plugin-manager 后端在 `GET /api/plugins` 时按 target 读两份清单**原文件**补进快照（dev/portable 双模式路径解析；读取失败降级返回原始快照），内核零改动。管理页用它显示中文名与主题插件组。
-
-便携模式（`Y_STAGE_PLUGINS_DIR` / `Y_STAGE_RESOURCE_DIR` 环境变量注入）下清单即 `plugins/` 目录的真实文件，所有写操作 `persisted: true`。
+- 后端条目 `kind` 恒为 `"plugin"`（已无 legacy 分类）；`name`/`icon` 来自 `ctx.modules.get(id)`（缺省回退 id / `"puzzle"`）；`enabled` 为清单 `enabled !== false`；`mounted` 表示 supervisor 当前持有 fiber；`error` 为该插件最近一次挂载/操作错误。
+- 前端条目的 `kind` 为可选分类元数据：组件类插件为 `"component"`，普通页面条目为 `null`。
+- `label` / `group` 是可选清单展示元数据：`ctx.manifest.metaByTarget()` 从两份清单直接汇总，`ctx.assembly.status()` 输出即含它们——**plugin-manager 后端不再读盘补字段**。管理页据此显示中文名与主题插件组。
+- 便携模式（`Y_STAGE_PLUGINS_DIR` / `Y_STAGE_RESOURCE_DIR` 环境变量注入）下清单即 `plugins/` 目录真实文件，写操作 `persisted: true`。
 
 ---
 
@@ -522,13 +586,16 @@ const mounted = mountFromConfig({
 
 | 场景 | 行为 |
 |------|------|
-| 后端 inject 含未知服务 | 跳过挂载、errors 收集、serverLog error，其余插件照常装配 |
-| `apply` 抛错 | fiber dispose，已注册的 scope effect 被回收（路由随插件消失），errors 收集 |
+| 后端 inject 含未提供的服务 | fiber 停在 `PENDING`（不阻塞其他插件）；启动装配允许清单后方 provider 提供后自动唤醒；全部挂载后仍 `PENDING` → 记 error、从已挂集合移除并 dispose，其余插件照常 |
+| 管理面热挂（toggle 启用/reload/config 挂载）遇到 `PENDING` | 默认不允许 `PENDING`：立即 dispose 并返回错误「inject 的服务未提供」 |
+| `apply` 抛错 | 挂载失败记入 errors / `supervisor.errors`，该 fiber 已注册的 effect 被回收（路由/定义/页面随之清理），其余插件继续装配 |
 | 前端插件 import 失败 / apply 抛错 | errors 收集，继续装配后续插件；页面渲染占位 |
+| 前端插件 inject 未满足 | `assemblePage` 检测 `PENDING` → 解析未满足服务名、dispose、记入 errors；继续后续条目 |
 | component 抛错 | render 捕获 → 占位降级 + console.error |
 | 坏 JSON 请求体 | 500（4 参错误分发穷尽兜底） |
-| 热重载排空超时 | 强制 dispose + warn（在飞请求可能失败，有界降级） |
+| 热重载 / Config 更新排空超时 | 强制 dispose/继续 + warn（在飞请求可能失败，有界降级） |
 | 清单写盘失败（只读目录） | 响应 `persisted:false` + 通用写权限警示，内存态本次进程内仍生效 |
+| 端口占用 | 自动顺延到下一端口（最多 10 次），启动日志打印实际地址 |
 
 ---
 
@@ -536,19 +603,20 @@ const mounted = mountFromConfig({
 
 | 工具 | 命令 | 用途 |
 |------|------|------|
-| 脚手架（页面） | `node scripts/new-module.js <id> "名称" [--server]` | 生成一对插件骨架 + 自动追加三份清单 |
+| 脚手架（页面） | `node scripts/new-module.js <id> "名称" [--server]` | 生成一对插件骨架 + 自动追加两份装配清单（页面元数据只写在 `registerPage`；`order` 由既有插件 `registerPage` 推算；`--server` 模板使用 `{ db, serverLog }` 新 env） |
 | 脚手架（组件） | `node scripts/new-module.js <组件id> "名称" --component [--pages a,b]` | 生成组件类插件骨架（仅 `front/{plugin,view}.js` + `web/front.json` 的 `kind`/`pages` 条目；id 自动补 `component-` 前缀；与 `--server` 互斥） |
 | 数据库回归 | `node server.js --test` | 6 项，测完自动退出 |
-| 装配自检 | `node server.js --test-cordis` | A1-A6 + A6.9 排空端到端，31 项断言（数据库基线 24 个，含 `theme-store`、`game-composer-layouts`） |
-| 单元测试 | `node server/run-unit-tests.js` | 19 个测试文件（server 侧 9 + web 侧 10；含图标基座守门 `web/icons.test.js` 与 `web/ui.test.js`、`web/lib/{random,persist,undo,reactive,timers,body-class}.test.js`、`web/components/compose.test.js`） |
+| 装配自检 | `node server.js --test-cordis` | 自检 v2：A1 装配零错误；A2/A2b 数据库定义基线 25 个 + 引擎已初始化；A3 `ctx.modules` 单一来源投影与顺序；A4 探针插件回收；A5.1–A5.4 Cordis 原生 inject 等待 / provider 唤醒 / PENDING 拒绝；A6.1–A6.8 管理链路（status label/group、toggle、reload 逐出缓存、`fiber.update` config、自保护）；A6.9 排空与微窗口端到端；`--empty` 覆盖空清单 |
+| 单元测试 | `node server/run-unit-tests.js` | **24 个**测试文件（server 侧 13 + web 侧 11）：server = paths / utils / http 4 / cordis services 4（modules、server、db、manifest）/ plugin-isolation / database / core-plugins；web = loader / icons / ui / kernel-lifecycle / lib 6（random、persist、undo、reactive、timers、body-class）/ components/compose |
 | HTTP 行为基线 | `node scripts/endpoint-diff.js --compare` | 35 用例逐字节回放，**不重录直绿**是改动零漂移的证明 |
+| 构建 / 便携 | `npm run build`、`node scripts/make-portable.js [--zip]` | 依次 vendor:petite-vue → build:kernel → build:web → build:server；便携打包产出 bundle 形态目录（外置插件自包含，music-library / core-\* 无需 app node_modules） |
 
-**发布前检查单**（完整版见 `AGENTS.md` §6.8）：契约正确、inject 合法、三清单同步、key=模块 id、signal+cleanup、组件装配降级不崩（组件禁用时插槽留空）、管理页可见无 error、endpoint-diff 全绿。
+**发布前检查单**（完整版见 `AGENTS.md` §6.8）：契约正确、inject 为数组/对象且服务真实存在、两份装配清单同步（页面元数据只在 `registerPage`）、key=模块 id、signal+cleanup、组件装配降级不崩（组件禁用时插槽留空）、后端插件自包含（无 server/ 或 npm require）、管理页可见无 error、`run-unit-tests` 24/24、endpoint-diff 35/35 全绿。
 
 ---
 
 ## 7. 稳定性备注
 
 - cordis 锁定 `4.0.0-rc.9` 精确版本；内核 API 漂移收敛在 `server/cordis/` 内，不扩散到插件代码
-- 内核实测结论（重复挂载叠加 fiber、dispose 异步、effect 逆序回收、list 顺序语义等）以 `server/cordis/selfcheck.cjs` 头注释 K1-K17 为准
-- 本文与 `AGENTS.md` 第 6 章冲突时，以 `AGENTS.md` 为准；发现文档失实请直接修正并保持与实现同步
+- 内核实测结论（重复挂载叠加 fiber、dispose 异步、effect 逆序回收、inject PENDING、list 顺序语义等）以 `server/cordis/selfcheck.cjs` 头注释 K1-K20 为准
+- 架构总览与迁移注意见 [`cordis-architecture.md`](./cordis-architecture.md)；本文与 `AGENTS.md` 第 6 章冲突时，以 `AGENTS.md` 为准；发现文档失实请直接修正并保持与实现同步

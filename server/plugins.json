@@ -1,8 +1,4 @@
 {
-  "provider": {
-    "server": "y-router",
-    "db": "sqlite"
-  },
   "plugins": [
     {
       "target": "modules/home",
@@ -97,6 +93,26 @@
     {
       "target": "modules/theme-manager",
       "enabled": true
+    },
+    {
+      "target": "modules/core-data-api",
+      "enabled": true,
+      "label": "核心数据 API"
+    },
+    {
+      "target": "modules/core-test-api",
+      "enabled": true,
+      "label": "测试 API"
+    },
+    {
+      "target": "modules/core-module-gateway",
+      "enabled": true,
+      "label": "模块页面网关"
+    },
+    {
+      "target": "modules/core-static-routes",
+      "enabled": true,
+      "label": "静态数据路由"
     }
   ]
 }

@@ -7,7 +7,7 @@
 
 Y.Stage3 是 WOTA 艺（荧光棒舞蹈）对战平台：管理选手、技能、音乐，支持一年加组、一年内组、团体赛、Drag 对阵树等赛制。
 
-架构一句话：**万物皆插件**。每个功能模块 = 一对插件（后端 `plugin.js` + 前端 `front/plugin.js`）+ 三份清单条目；页面仍是独立页面 `/m/<id>/`，由服务端（Node 内置 http + 自研 y-router + cordis 插件内核）与前端内核（`/web/kernel.js`）分别装配。**新增功能不需要修改任何共享代码。** 外观同样插件化：主题以「主题插件组」形式启停，在 `/m/theme-manager/` 一键切换系统级主题（默认 / 霓虹等，全场屏幕刷新生效）。
+架构一句话：**万物皆插件**。每个功能模块 = 一对插件（后端 `plugin.js` + 前端 `front/plugin.js`）+ 两份装配清单条目（`server/plugins.json` 与 `web/front.json`；页面元数据由后端插件 `ctx.modules.registerPage` 声明）；页面仍是独立页面 `/m/<id>/`，由服务端（Node 内置 http + 自研 y-router + cordis 插件内核，内核能力以 Cordis `Service` 提供）与前端内核（`/web/kernel.js`）分别装配。**新增功能不需要修改任何共享代码。** 外观同样插件化：主题以「主题插件组」形式启停，在 `/m/theme-manager/` 一键切换系统级主题（默认 / 霓虹等，全场屏幕刷新生效）。当前架构与迁移说明见 [Cordis 服务化架构](./cordis-architecture.md)。
 
 ## 2. 现场使用者（便携包）
 
@@ -39,14 +39,14 @@ Y.Stage3 是 WOTA 艺（荧光棒舞蹈）对战平台：管理选手、技能�
 
 ```bash
 npm install          # 安装依赖
-npm run build        # 构建内核产物（server/cordis/kernel.cjs + web/dist/kernel.js，均 gitignored）
+npm run build        # 依次构建 vendor:petite-vue、cordis 内核、前端内核、服务端 bundle（产物均 gitignored）
 node server.js       # 启动，控制台出现 [cordis] 装配完成 即成功
 ```
 
 - 克隆或换新环境后**必须先 `npm run build`**——内核产物不入库，缺它启动会快速失败并给出修复指引
 - 数据自检：启动后终端输入 `t`；开发测试入口 `node server.js --test`（跑完自动退出，exit 0）
-- 装配自检：`node server.js --test-cordis`（插件装配断言 A1-A6）
-- 单元测试：`node server/run-unit-tests.js`
+- 装配自检：`node server.js --test-cordis`（插件装配断言 v2：A1–A6.9，含数据库基线、元数据唯一来源、inject PENDING 语义、管理链路与排空）
+- 单元测试：`node server/run-unit-tests.js`（24 个测试文件：server 13 + web 11）
 
 ## 4. 数据在哪
 

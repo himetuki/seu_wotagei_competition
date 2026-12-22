@@ -2,7 +2,7 @@
  * web/loader —— 前端装配清单纯逻辑（P3a）
  *
  * 清单语义与后端 server/cordis/loader.js 对齐：
- *   - manifest = { provider?, plugins: [ { target, enabled?, pages?, config? } | "modules/<id>" ] }
+ *   - manifest = { plugins: [ { target, enabled?, pages?, config? } | "modules/<id>" ] }
  *   - enabled !== false 即启用；条目可为纯字符串（等价 { target }）
  *   - target 形如 "modules/<id>"；可选 pages 数组覆盖默认的单页匹配（跨页插件预留）
  *

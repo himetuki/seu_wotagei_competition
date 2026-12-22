@@ -4,7 +4,7 @@
  * 职责：
  *   1) db.define game-composer-layouts（布局清单文档存储，落盘 resource/sqlite/y-stage.sqlite）
  *   2) §2 四条 REST 路由（/api/game-composer/layouts 的 GET/POST + /:id 的 PUT/DELETE）
- *   3) registerPage 页面元数据（与 modules/modules.json 条目逐字段一致）
+ *   3) registerPage 页面元数据（单一来源；随本插件 fiber 自动注销）
  *
  * 校验规则（规格 .tmp/p14-layout-spec.md §1 + .tmp/p15-wiring-spec.md §1，违反 → 400 {"error":"..."}）：
  *   - name    非空字符串，trim 后 1..40 字符（存储 trim 后的值）
@@ -164,7 +164,7 @@ module.exports = {
       { name: "game-composer-layouts", defaultValue: { list: [] } },
     ]);
 
-    // ---- 路由注册（apply 同步窗口内；scope 生命周期 = 本插件 fiber，
+    // ---- 路由注册（scope 生命周期 = 本插件 fiber；
     //      管理页停用/卸载时路由被物理移除，立即 404） ----
     ctx.server.route((app, { db }) => {
       /** 读取布局数组（历史数据畸形时回退 []，不抛错） */
@@ -254,7 +254,7 @@ module.exports = {
       });
     });
 
-    // ---- 页面元数据（与 modules/modules.json 中 game-composer 条目逐字段一致） ----
+    // ---- 页面元数据（单一来源；随本插件 fiber 自动注销） ----
     ctx.modules.registerPage({
       id: "game-composer",
       name: "可视化编排",

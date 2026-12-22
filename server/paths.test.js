@@ -16,7 +16,6 @@ test("dev 默认：清单/模块/资源路径与历史布局逐字节一致（�
   assert.strictEqual(p.backendManifestPath, path.join(__dirname, "..", "server", "plugins.json"));
   assert.strictEqual(p.frontManifestPath, path.join(__dirname, "..", "web", "front.json"));
   assert.strictEqual(p.modulesDir, path.join(__dirname, "..", "modules"));
-  assert.strictEqual(p.modulesManifestPath, path.join(__dirname, "..", "modules", "modules.json"));
   assert.strictEqual(p.resourceDir, path.join(__dirname, "..", "resource"));
   assert.strictEqual(p.jsonDir, path.join(__dirname, "..", "resource", "json"));
   assert.strictEqual(p.sqliteDir, path.join(__dirname, "..", "resource", "sqlite"));
@@ -28,7 +27,6 @@ test("dev 默认：清单/模块/资源路径与历史布局逐字节一致（�
 test("env 覆盖：Y_STAGE_PLUGINS_DIR → 便携扁平布局（清单在层根，modules 在层内）", () => {
   const p = paths.resolvePaths({ Y_STAGE_PLUGINS_DIR: path.join("X:", "portable", "plugins") });
   assert.strictEqual(p.modulesDir, path.join("X:", "portable", "plugins", "modules"));
-  assert.strictEqual(p.modulesManifestPath, path.join("X:", "portable", "plugins", "modules", "modules.json"));
   assert.strictEqual(p.backendManifestPath, path.join("X:", "portable", "plugins", "plugins.json"));
   assert.strictEqual(p.frontManifestPath, path.join("X:", "portable", "plugins", "front.json"));
   assert.strictEqual(p.portable, true);
@@ -42,7 +40,6 @@ test("env 覆盖：Y_STAGE_APP_ROOT → 应用根整体迁移（清单/模块/�
   assert.strictEqual(p.backendManifestPath, path.join("X:", "app", "server", "plugins.json"));
   assert.strictEqual(p.frontManifestPath, path.join("X:", "app", "web", "front.json"));
   assert.strictEqual(p.modulesDir, path.join("X:", "app", "modules"));
-  assert.strictEqual(p.modulesManifestPath, path.join("X:", "app", "modules", "modules.json"));
   assert.strictEqual(p.resourceDir, path.join("X:", "app", "resource"));
   assert.strictEqual(p.sqliteFile, path.join("X:", "app", "resource", "sqlite", "y-stage.sqlite"));
   assert.strictEqual(p.portable, false);

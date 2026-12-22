@@ -16,7 +16,6 @@
  * 清单是外部输入（便携形态 plugins/ 可写），loader 仍负责 id slug 校验后再拼路径/require。
  */
 const fs = require("fs");
-const path = require("path");
 const { Service } = require("cordis");
 
 function entryIdOf(entry) {

@@ -23,12 +23,13 @@
  *   不生成 index.html（组件不是页面）、不生成后端 plugin.js（纯前端资产）、不进导航。
  *
  * 清单追加（缺一不可，导航页/双端装配/管理页都以此为准）：
- *   modules/modules.json   页面元数据（须与 plugin.js 的 registerPage 逐字段一致）——仅页面模块
- *   server/plugins.json    后端装配（{ target, enabled }）——仅页面模块
+ *   server/plugins.json    后端装配（{ target, enabled }）——含后端插件的页面模块；
+ *                          纯前端页面模块也生成 plugin.js（只注册页面元数据），统一进清单
  *   web/front.json         前端装配（{ target, enabled }）——页面模块；
  *                          组件模块追加 { kind: "component", pages: [...] }（P11 §3 问 6：
- *                          组件是纯前端资产，不进 modules.json / plugins.json、不进导航）
+ *                          组件是纯前端资产，不进 server/plugins.json、不进导航）
  *
+ * 页面元数据单一来源 = 插件 plugin.js 内的 ctx.modules.registerPage(...)（modules.json 已退役）。
  * 模块id 要求：小写字母/数字/连字符，全局唯一。
  */
 const fs = require("fs");
@@ -36,7 +37,6 @@ const path = require("path");
 
 const ROOT = path.join(__dirname, "..");
 const MODULES_DIR = path.join(ROOT, "modules");
-const MODULES_MANIFEST = path.join(MODULES_DIR, "modules.json");
 const PLUGINS_MANIFEST = path.join(ROOT, "server", "plugins.json");
 const FRONT_MANIFEST = path.join(ROOT, "web", "front.json");
 
@@ -127,7 +127,7 @@ if (fs.existsSync(targetDir)) {
   process.exit(1);
 }
 
-// ---- 读取 JSON（容忍 modules.json 为顶层数组的旧格式） ----
+// ---- 读取 JSON ----
 function readJsonFile(filePath) {
   return JSON.parse(fs.readFileSync(filePath, "utf8"));
 }
@@ -156,7 +156,7 @@ function writeInsideModuleDir(relName, content) {
 // 组件是纯前端资产（P11 §3 问 6）：不生成 index.html（组件不是页面）、不生成后端
 // plugin.js（无路由/数据库）、不生成 style.css（避免死文件——需要时自建并由页面 <link>
 // 引入 /m/<id>/style.css）。清单只追加 web/front.json 的 { kind: "component", pages }：
-// 该条目同时是组件资源经 /m/<id>/ 放行的依据（server/routes/module-routes.js 的
+// 该条目同时是组件资源经 /m/<id>/ 放行的依据（core-module-gateway 插件的
 // resolveComponentDir 按"kind=component 且 enabled"白名单回退，禁用即不服务）。
 if (componentFlag) {
   const pascal = componentName
@@ -323,10 +323,23 @@ export function create${pascal}(host, props = {}, ctx) {
   process.exit(0);
 }
 
-// 导航 order = 现有最大 order + 1（同时写进 modules.json 条目与 registerPage，两处必须一致）
-const modulesManifest = readJsonFile(MODULES_MANIFEST);
-const moduleList = Array.isArray(modulesManifest) ? modulesManifest : modulesManifest.modules;
-const nextOrder = moduleList.reduce((max, m) => Math.max(max, m.order || 0), 0) + 1;
+// 导航 order = 已存在页面插件 registerPage 中最大 order + 1（单一来源 = 各插件 registerPage）
+function nextNavOrder() {
+  let max = 0;
+  let dirs = [];
+  try { dirs = fs.readdirSync(MODULES_DIR, { withFileTypes: true }); } catch (e) { return 1; }
+  for (const d of dirs) {
+    if (!d.isDirectory()) continue;
+    const pluginFile = path.join(MODULES_DIR, d.name, "plugin.js");
+    try {
+      const src = fs.readFileSync(pluginFile, "utf8");
+      const m = /registerPage\s*\(\s*\{[\s\S]*?order\s*:\s*(\d+)/.exec(src);
+      if (m) max = Math.max(max, Number(m[1]) || 0);
+    } catch (e) { /* 无 plugin.js 或组件目录 → 跳过 */ }
+  }
+  return max + 1;
+}
+const nextOrder = nextNavOrder();
 
 // ========== modules/<id>/plugin.js（后端插件，CJS） ==========
 const serverPart = serverFlag
@@ -339,22 +352,21 @@ const serverPart = serverFlag
       },
     ]);
 
-    // ---- 路由注册（必须在 apply 同步窗口内调用；scope 生命周期 = 本插件 fiber，
-    // 管理页禁用/卸载时路由被物理移除，立即 404） ----
-    ctx.server.route((app, { dbManager, serverLog, dataDir }) => {
+    // ---- 路由注册（scope 生命周期 = 本插件 fiber：管理页禁用/卸载时路由物理移除，立即 404；
+    // 异步注册同样归属本插件 fiber） ----
+    ctx.server.route((app, { db, serverLog }) => {
       // 健康检查示例
       app.get("/api/${id}/ping", (req, res) => {
         res.json({ ok: true, module: "${id}" });
       });
 
-      // 进度存取示例（dbManager.get 返回 lowdb v1 兼容对象：get/setState/push/write）
+      // 进度存取示例（db.get 返回 lowdb v1 兼容对象：get/setState/push/write）
       app.get("/api/${id}-process", (req, res) => {
-        res.json(dbManager.get("${id}-process").getState());
+        res.json(db.get("${id}-process").getState());
       });
 
       app.post("/api/${id}-process", (req, res) => {
-        dbManager
-          .get("${id}-process")
+        db.get("${id}-process")
           .setState({ ...req.body, lastUpdate: new Date().toISOString() })
           .write();
         res.status(200).send("保存成功");
@@ -367,8 +379,8 @@ const serverPart = serverFlag
   : `    // ---- 需要后端 API 时再补充 ----
     // 1) inject 改为 ["db", "server", "modules"]
     // 2) 数据库：ctx.db.define([{ name: "${id}-process", defaultValue: {} }])
-    // 3) 路由（必须在 apply 同步窗口内调用）：
-    //    ctx.server.route((app, { dbManager, serverLog }) => {
+    // 3) 路由（路由 scope 随本插件 fiber 自动回收）：
+    //    ctx.server.route((app, { db, serverLog }) => {
     //      app.get("/api/${id}/ping", (req, res) => res.json({ ok: true }));
     //    });
     // 4) 改完后在 /m/plugin-manager/ 对本插件点「热重载」，或重启 node server.js
@@ -380,16 +392,15 @@ const pluginJs = `/**
  *
  * 契约要点：
  * - CJS：module.exports = { name, inject, apply(ctx) }
- * - inject 白名单 = server / db / modules / assembly + 清单条目 provides 声明的服务；
- *   拼写错误会让 fiber 永久挂起（装配死锁），loader 会校验并跳过该插件
- * - ctx.modules.registerPage 的字段必须与 modules/modules.json 的 ${id} 条目逐字段一致
- *   （页面元数据单一来源 = modules.json，registerPage 是其运行时声明处）
+ * - inject 声明所需服务（内建：server / db / modules / paths / manifest / assembly；也可依赖
+ *   其他插件 ctx.provide 的服务）。未提供的服务会让 fiber 停在 PENDING，装配器收尾会报错跳过
+ * - 页面元数据单一来源 = 本文件 ctx.modules.registerPage(...)（随本插件 fiber 卸载自动注销）
  */
 module.exports = {
   name: "${id}",
   inject: [${serverFlag ? '"db", "server", "modules"' : '"modules"'}],
   apply(ctx) {
-${serverPart}    // ---- 页面元数据（与 modules/modules.json 中 ${id} 条目逐字段一致） ----
+${serverPart}    // ---- 页面元数据（单一来源；插件卸载自动注销） ----
     ctx.modules.registerPage({
       id: "${id}",
       name: ${JSON.stringify(name)},
@@ -398,9 +409,6 @@ ${serverPart}    // ---- 页面元数据（与 modules/modules.json 中 ${id} �
       nav: ["select"],
       order: ${nextOrder},
     });
-
-    // 插件卸载时同步注销页面元数据（管理页停用后 /api/modules 与 /m/${id} 同步消失）
-    ctx.effect(() => () => ctx.modules.unregister("${id}"));
   },
 };
 `;
@@ -529,26 +537,10 @@ for (const [rel, content] of files) {
   console.log(`✓ 生成 ${path.relative(ROOT, dst)}`);
 }
 
-// ---- 追加三份装配清单（条目已存在则跳过） ----
-// 1) modules/modules.json：页面元数据
-if (moduleList.some((m) => m && m.id === id)) {
-  console.warn(`! modules/modules.json 已存在 id=${id}，跳过`);
-} else {
-  moduleList.push({
-    id,
-    name,
-    description: "模块说明",
-    icon: "puzzle",
-    nav: ["select"],
-    order: nextOrder,
-  });
-  writeJsonFile(MODULES_MANIFEST, modulesManifest);
-  console.log(`✓ 已追加 modules/modules.json（nav=["select"]，order=${nextOrder}）`);
-}
-
-// 2) server/plugins.json + 3) web/front.json：双端装配条目 { target, enabled }
+// ---- 追加双端装配清单（条目已存在则跳过） ----
+// server/plugins.json + web/front.json：双端装配条目 { target, enabled }
 // extra（可选）：组件类条目的 { kind: "component", pages }（P11）——kind 是服务端放行
-// 组件资源的白名单依据（server/routes/module-routes.js 的 resolveComponentDir）。
+// 组件资源的白名单依据（core-module-gateway 插件的 resolveComponentDir）。
 // 不传 extra 的页面模块条目仍是逐字节相同的 { target, enabled: true }。
 function appendAssemblyEntry(manifestPath, label, extra) {
   const manifest = readJsonFile(manifestPath);

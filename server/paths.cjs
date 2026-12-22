@@ -7,7 +7,7 @@
  *   dev（未设 env，一切在项目根 APP_ROOT 内，与 P6b 之前逐字节同路径）：
  *     后端装配清单  <APP_ROOT>/server/plugins.json
  *     前端装配清单  <APP_ROOT>/web/front.json
- *     模块宇宙      <APP_ROOT>/modules/<id>/…（含 modules/modules.json）
+ *     模块目录      <APP_ROOT>/modules/<id>/…（页面元数据由插件 registerPage 声明，无独立 modules.json）
  *     数据层        <APP_ROOT>/resource/{json,sqlite,musics,images}
  *
  *   portable（构建产物 YStage3-Portable/，启动 bat 注入 env）：
@@ -50,7 +50,6 @@ function resolvePaths(env) {
     sqliteFile: path.join(resourceDir, "sqlite", "y-stage.sqlite"),
     musicsDir: path.join(resourceDir, "musics"),
     modulesDir: path.join(pluginsDir, "modules"),
-    modulesManifestPath: path.join(pluginsDir, "modules", "modules.json"),
     backendManifestPath: portablePlugins
       ? path.join(pluginsDir, "plugins.json")
       : path.join(pluginsDir, "server", "plugins.json"),
@@ -63,7 +62,6 @@ function resolvePaths(env) {
 
 // ---- 常用单值取值函数（消费方按需调用，语义见 resolvePaths）----
 const modulesDir = () => resolvePaths().modulesDir;
-const modulesManifestPath = () => resolvePaths().modulesManifestPath;
 const backendManifestPath = () => resolvePaths().backendManifestPath;
 const frontManifestPath = () => resolvePaths().frontManifestPath;
 const resourceDir = () => resolvePaths().resourceDir;
@@ -77,7 +75,6 @@ module.exports = {
   APP_ROOT,
   resolvePaths,
   modulesDir,
-  modulesManifestPath,
   backendManifestPath,
   frontManifestPath,
   resourceDir,

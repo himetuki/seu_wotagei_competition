@@ -165,7 +165,7 @@ export default {
 
             if (!container.children.length) {
               container.innerHTML =
-                "<p class='empty-hint'>暂无赛制，请先在 modules/modules.json 中注册模块</p>";
+                "<p class='empty-hint'>暂无赛制，请先在插件管理层启用赛制插件</p>";
             }
           })
           .catch(() => {

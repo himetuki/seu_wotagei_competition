@@ -70,7 +70,6 @@ const REQUIRED = [
   ["前端内核产物", path.join(ROOT, "web", "dist", "kernel.js")],
   ["后端装配清单", path.join(ROOT, "server", "plugins.json")],
   ["前端装配清单", path.join(ROOT, "web", "front.json")],
-  ["模块宇宙清单", path.join(ROOT, "modules", "modules.json")],
 ];
 if (!LOOSE) {
   REQUIRED.push(

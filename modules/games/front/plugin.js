@@ -41,7 +41,7 @@ export default {
               .sort((a, b) => (a.order || 0) - (b.order || 0));
 
             if (list.length === 0) {
-              grid.innerHTML = "<p>暂无小游戏，请在 modules/modules.json 中注册</p>";
+              grid.innerHTML = "<p>暂无小游戏，请先在插件管理层启用游戏类页面插件</p>";
               return;
             }
 
@@ -61,7 +61,7 @@ export default {
                 card.style.transform = "translateY(-5px)";
               });
 
-              // 模块名/描述虽来自仓库清单（modules.json），仍按外部输入对待：
+              // 模块名/描述虽来自插件 registerPage 清单，仍按外部输入对待：
               // 一律 DOM 构建 + textContent（与 home/select 渲染同纪律），icon 为受控 SVG 除外
               const iconWrap = document.createElement("div");
               iconWrap.className = "game-icon";

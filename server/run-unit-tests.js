@@ -22,6 +22,13 @@ const FILES = [
   "server/cordis/services/modules.test.js",
   "server/cordis/services/server.test.js",
   "server/cordis/services/db.test.js",
+  "server/cordis/services/manifest.test.js",
+  // 外置插件自包含边界（不得 require 项目内 server/ 或第三方 npm 包）
+  "server/cordis/plugin-isolation.test.js",
+  // SQLite 引擎初始化/物化/一次性 JSON→SQLite 迁移
+  "server/database.test.js",
+  // 共享路由插件化后的核心插件（core-data-api / core-static-routes）行为与安全检查
+  "server/core-plugins.test.js",
   "web/loader.test.js",
   "web/icons.test.js",
   // P11：内核组件注册表 + L1 共享库（random/persist/undo）

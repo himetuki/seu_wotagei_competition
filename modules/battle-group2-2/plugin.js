@@ -2,7 +2,7 @@
  * battle-group2-2 后端插件（P4）—— 原 server/routes.js + server/db.js 纯搬运包壳
  *
  * 挂载语义：由 server/cordis/loader.js 按装配清单挂载（P5a 起 cordis 为唯一装配路径）。
- * 路由注册在 apply 同步窗口内完成（ctx.server.route 约束）。
+ * 路由 scope 随调用方插件 fiber 自动回收（apply 内注册，支持异步注册）。
  */
 module.exports = {
   name: "battle-group2-2",
@@ -81,7 +81,7 @@ module.exports = {
       serverLog("battle-group2-2 模块路由已设置完成");
     });
 
-    // ---- 元数据（原 modules/modules.json 条目，随迁移移至插件注册） ----
+    // ---- 页面元数据（单一来源；随本插件 fiber 自动注销） ----
     ctx.modules.registerPage({
       id: "battle-group2-2",
       name: "Rookies I（一年内组第二章）",

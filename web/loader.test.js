@@ -517,12 +517,13 @@ function get(port, reqPath) {
   });
 }
 
-test("静态接线：GET /web/front.json → 200 JSON 且 provider.ui=dom", async () => {
+test("静态接线：GET /web/front.json → 200 JSON 且含 plugins 装配条目", async () => {
   await withServer(staticOnlyApp(), async (port) => {
     const r = await get(port, "/web/front.json");
     assert.strictEqual(r.status, 200);
     assert.ok(r.type.includes("application/json"), r.type);
-    assert.strictEqual(JSON.parse(r.body).provider.ui, "dom");
+    const parsed = JSON.parse(r.body);
+    assert.ok(Array.isArray(parsed.plugins) && parsed.plugins.some((p) => p.target === "modules/home"));
   });
 });
 

@@ -1,7 +1,4 @@
 {
-  "provider": {
-    "ui": "dom"
-  },
   "plugins": [
     {
       "target": "modules/home",
@@ -420,7 +417,9 @@
       "label": "霓虹主题核心",
       "group": {
         "name": "霓虹主题",
-        "members": ["component-neon-penlights"]
+        "members": [
+          "component-neon-penlights"
+        ]
       },
       "pages": [
         "home",

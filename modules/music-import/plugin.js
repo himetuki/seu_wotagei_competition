@@ -4,7 +4,7 @@
  * 纯前端模块（上传/列表/回收 API 位于纯后端功能件 music-library，属插件间隐式依赖：
  * 该插件被停用时本页上传/回收请求 404，页面降级报错不崩），
  * 插件职责 = 页面元数据注册 + 卸载清理。
- * 元数据与 modules/modules.json 中 music-import 条目逐字段一致。
+ * 页面元数据单一来源 = 本文件 ctx.modules.registerPage。
  */
 module.exports = {
   name: "music-import",
@@ -18,6 +18,5 @@ module.exports = {
       nav: [],
       order: 40,
     });
-    ctx.effect(() => () => ctx.modules.unregister("music-import"));
   },
 };

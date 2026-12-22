@@ -35,7 +35,7 @@
 
 ```bash
 npm install       # 安装依赖
-npm run build     # 生成 server/cordis/kernel.cjs 与 web/dist/kernel.js
+npm run build     # 依次生成 vendor:petite-vue、cordis 内核、前端内核、服务端 bundle（产物均在 .gitignore 中）
 node server.js    # 或 npm start；开发热重启用 npm run dev（nodemon）
 ```
 
@@ -45,7 +45,7 @@ node server.js    # 或 npm start；开发热重启用 npm run dev（nodemon）
 
 - 只改模块文件（`modules/<id>/` 的 `plugin.js`、`front/`、页面）：**无需构建**，重启服务即生效（前端插件刷新页面即可）
 - 改 `web/` 内核源码：`npm run build:web`
-- 改 `server/cordis/` 装配层：`npm run build:kernel`
+- 改 `server/cordis/` 装配层或 `server/cordis/services/` 内核服务：`npm run build:kernel`
 
 ### 停止与自检
 
@@ -173,19 +173,24 @@ node server.js    # 或 npm start；开发热重启用 npm run dev（nodemon）
 
 ```
 Y.Stage3/
-├── modules/                  # ★ 功能模块：每个功能 = 一对插件 + 三份清单条目
-│   ├── modules.json          # 页面元数据清单（导航页/管理页的显示名单）
-│   └── <模块id>/             # 如 home、select、drag、group-battle、plugin-manager …
-│       ├── plugin.js         # 后端插件（CJS）：数据库定义 + 路由 + 页面元数据注册
-│       ├── index.html        # 页面：静态骨架 + #plugin-root 装载点 + /web/kernel.js 内核标签
-│       ├── style.css
-│       └── front/            # 前端插件（原生 ESM）
-│           ├── plugin.js     # 插件入口：ctx.ui.register({ key, component })
-│           └── view*.js      # 组件实现（可拆多文件）
+├── modules/                  # ★ 功能模块：每个功能 = 一对插件 + 两份装配清单条目（页面元数据写在 registerPage）
+│   ├── <模块id>/             # 如 home、select、drag、group-battle、plugin-manager …
+│   │   ├── plugin.js         # 后端插件（CJS）：数据库定义 + 路由 + 页面元数据注册（registerPage）
+│   │   ├── index.html        # 页面：静态骨架 + #plugin-root 装载点 + /web/kernel.js 内核标签
+│   │   ├── style.css
+│   │   └── front/            # 前端插件（原生 ESM）
+│   │       ├── plugin.js     # 插件入口：ctx.ui.register({ key, component })
+│   │       └── view*.js      # 组件实现（可拆多文件）
+│   ├── component-<名>/       # 组件类插件（L2，纯前端，仅 web/front.json 有条目）
+│   ├── music-library/        # 纯后端功能插件（音乐扫描/上传/回收：plugin.js + scanner.js + routes.js）
+│   └── core-*/               # 共享路由插件（仅 server/plugins.json）：core-data-api / core-test-api /
+│                             #   core-module-gateway / core-static-routes
 ├── web/                      # 前端内核
 │   ├── kernel.mjs            # 内核入口（esbuild → dist/kernel.js，浏览器 ESM bundle）
+│   ├── ui.mjs / api.mjs / state.mjs   # 前端 Cordis Service（ctx.ui / ctx.api / ctx.state）
 │   ├── icons.mjs             # 共享图标基座（Tabler Icons 内置子集，icon / iconEl / ICON_NAMES）
-│   ├── front.json            # 前端装配清单（enabled:false 的插件代码不下载）
+│   ├── loader.mjs            # 装配清单纯逻辑（无 inject 静态白名单）
+│   ├── front.json            # 前端装配清单（{ plugins: [...] }；enabled:false 的插件代码不下载）
 │   └── dist/kernel.js        # 构建产物（gitignored，npm run build:web 生成）
 ├── resource/                 # ★ 运行数据（首次运行自动生成骨架）
 │   ├── json/                 # 纯数据文件（音乐列表快照等）
@@ -193,17 +198,18 @@ Y.Stage3/
 │   ├── images/               # 背景图等静态资源
 │   └── musics/               # 音乐库（按组别分子目录，启动时自动扫描）
 ├── server/                   # ★ 服务端
-│   ├── http/                 # y-router：自研路由器（替代 Express），路由表项可运行时热插拔
-│   ├── cordis/               # cordis 插件内核：装配器 loader、内置服务、装配自检
-│   ├── plugins.json          # 后端装配清单（enabled 开关；禁用即路由/页面 404，数据保留）
-│   ├── module-loader.js      # 清单读取器 + 投影器
+│   ├── http/                 # y-router：自研路由器（替代 Express），路由表项可运行时热插拔 + tailLayers 兜底
+│   ├── cordis/               # cordis 插件内核：装配器 loader、内核服务、装配自检、插件自包含测试
+│   │   ├── services/         # 内核 Cordis Service：server / db / modules / paths / manifest
+│   │   ├── loader.js         # 装配器：读 plugins.json → 顺序挂载（Cordis 原生 inject 等待）→ db.initialize()
+│   │   └── selfcheck.cjs     # 装配自检（node server.js --test-cordis）
+│   ├── plugins.json          # 后端装配清单（{ plugins: [...] }；enabled 开关；禁用即路由/页面 404，数据保留）
 │   ├── paths.cjs             # 路径解析中枢（开发/便携双模式）
 │   ├── sqlite-store.js       # SQLite 文档存储引擎（lowdb 兼容）
-│   ├── database.js           # 数据库管理器（dbManager）
-│   ├── music-scanner.js      # 音乐文件扫描
-│   └── routes/               # 共享路由（模块页面 / 共享 API / 静态资源）
+│   ├── database.js           # 数据库管理器（dbManager / openDatabase / materializeDefinition）
+│   └── routes/               # 仅 index.js：setupRoutes(app) 注册 404/错误 tail 层
 ├── scripts/
-│   ├── new-module.js         # 新模块脚手架（自动生成一对插件骨架并追加三份清单）
+│   ├── new-module.js         # 新模块脚手架（生成一对插件骨架并追加两份装配清单）
 │   ├── make-portable.js      # 便携式打包（组装 YStage3-Portable/，可选 --zip）
 │   └── endpoint-diff.js      # HTTP 行为基线录制/回放（重构回归关口）
 ├── server.js                 # 服务端主入口（npm start / node server.js）
@@ -215,13 +221,13 @@ Y.Stage3/
 
 需要了解的部分：
 
-- **模块**：`modules/<id>/` 是一个自包含功能单元（一对插件：后端 `plugin.js` + 前端 `front/plugin.js`），配合三份清单（`modules/modules.json`、`server/plugins.json`、`web/front.json`）生效；新增功能无需改动共享代码
+- **模块**：`modules/<id>/` 是一个自包含功能单元（一对插件：后端 `plugin.js` + 前端 `front/plugin.js`），配合两份装配清单（`server/plugins.json`、`web/front.json`）生效，页面元数据由后端插件 `ctx.modules.registerPage` 声明（无独立元数据清单）；新增功能无需改动共享代码。**后端插件自包含**：只能 `require` Node 内置模块、同目录相对模块，或使用 `ctx` 注入服务（`ctx.paths` / `ctx.db` / `ctx.server` / `ctx.manifest` 等），不得 `require` 项目内 `server/` 或 npm 包（`plugin-isolation.test.js` 守门）
 
 - **数据**：`resource/` 是全部运行数据所在，`resource/musics/` 下的各组目录即各曲库；首次运行由程序自动创建
 
-- **自动生成的文件**（无需手动管理）：`server/cordis/kernel.cjs`（cordis 内核，`npm run build:kernel`）、`web/dist/kernel.js`（前端内核，`npm run build:web`）、`YStage3-Portable/`（打包产物）、`resource/sqlite/`（数据库）；均在 `.gitignore` 中
+- **自动生成的文件**（无需手动管理）：`server/cordis/kernel.cjs`（cordis 内核与内核服务，`npm run build:kernel`）、`web/dist/kernel.js`（前端内核，`npm run build:web`）、`web/lib/vendor/petite-vue.mjs`（`npm run vendor:petite-vue`）、`dist-server/server.bundle.cjs`（`npm run build:server`）、`YStage3-Portable/`（打包产物）、`resource/sqlite/`（数据库）；均在 `.gitignore` 中
 
-- **构建脚本**：开发者修改代码后运行 `npm run build` → `node scripts/make-portable.js`（或直接 `build.bat`）即可重新出包
+- **构建脚本**：开发者修改代码后运行 `npm run build`（依次构建 vendor + kernel + web + server）→ `node scripts/make-portable.js`（或直接 `build.bat`）即可重新出包
 
 ***
 
@@ -231,21 +237,21 @@ Y.Stage3/
 
 服务端为**无框架的 Node 原生 http + 自研 y-router**（`server/http/`），入口 `server.js`；所有功能模块由 **cordis 插件内核**（`server/cordis/`）装配，启停/热重载即时生效：
 
-- `server/http/`：y-router 路由器（路由表项运行时增删，插件卸载即物理移除其路由）+ Express 风格兼容垫片（`(req, res, next)` 中间件生态沿用：cors / body-parser / multer）
+- `server/http/`：y-router 路由器（路由表项运行时增删，插件卸载即物理移除其路由；404/错误兜底走 `tailLayers`，永远晚于主层与热重挂层）+ Express 风格兼容垫片（`(req, res, next)` 中间件生态沿用：cors / body-parser / multer）
 
-- `server/cordis/`：cordis@4.0.0-rc.9 插件内核（esbuild 打包为 CJS 内核），loader 按 `server/plugins.json` 装配各模块插件；`ctx.server / ctx.db / ctx.modules` 为内置服务
+- `server/cordis/`：cordis@4.0.0-rc.9 插件内核（esbuild 打包为 CJS 内核），内置服务全部为 Cordis `Service`（`ctx.server` / `ctx.db` / `ctx.modules` / `ctx.paths` / `ctx.manifest`，装配器另安装 `ctx.assembly`），loader 按 `server/plugins.json` 顺序装配各模块插件——依赖走 Cordis 原生 `inject`（无静态白名单），全部插件挂载后统一 `ctx.db.initialize()`；配置热更新走 Cordis `fiber.update(config)`；404/错误兜底由 `server/routes/index.js` 经 `useTail` 注册。架构详见 [docs/cordis-architecture.md](./docs/cordis-architecture.md)
 
 - `server/paths.cjs`：路径解析中枢，开发模式与便携模式（`Y_STAGE_PLUGINS_DIR` / `Y_STAGE_RESOURCE_DIR` 环境变量）共用一套代码
 
 - `server/sqlite-store.js`：SQLite 文档存储引擎（sql.js WASM），对外暴露与 lowdb 兼容的读写接口
 
-- `server/database.js`：`dbManager`，统一管理全部业务数据库，落盘 `resource/sqlite/y-stage.sqlite`
+- `server/database.js`：导出 `dbManager`、内置库定义（10 个）、`openDatabase` / `materializeDefinition`，统一落盘 `resource/sqlite/y-stage.sqlite`；模块自定义库经 `ctx.db.define` 登记、卸载注销定义但保留数据
 
-- `server/music-scanner.js`：启动时扫描 `resource/musics/` 并更新音乐列表
+- 音乐扫描/上传/回收已迁入纯后端功能插件 `modules/music-library/`（`plugin.js` + `scanner.js` + `routes.js`，启动扫描经 `ctx.db.onReady`）
 
-- `server/routes/`：共享路由分层（模块页面 `/m/:id`、共享 API、静态资源）
+- `server/routes/`：仅 `index.js` 注册 tail 层的 404/错误兜底；共享端点（`/api/modules`、`/m/:id` 网关、winners/data/test API、静态/首页路由）已迁为 `modules/core-*` 纯后端功能插件
 
-- 前端：每页加载 `/web/kernel.js`（cordis 浏览器内核 + `ctx.ui/api/state` 服务），页面内容由该模块的前端插件装配进 `#plugin-root`；`web/front.json` 控制前端插件启停（禁用的插件代码不下载）
+- 前端：每页加载 `/web/kernel.js`（cordis 浏览器内核 + `ctx.ui/api/state` 三个 Cordis Service），页面内容由该模块的前端插件装配进 `#plugin-root`；`web/front.json` 控制前端插件启停（禁用的插件代码不下载）；`ctx.ui` 注册绑定调用方 fiber、卸载自动注销，`assemblePage` 返回 `{ ctx, errors, dispose }`
 
 ### 模块化设计
 
@@ -254,9 +260,9 @@ Y.Stage3/
 ```
 modules/<模块id>/
 ├── plugin.js           # 后端插件（CJS）
-│                       #   ctx.db.define([...])                      数据库定义
-│                       #   ctx.server.route((app, {dbManager,...})=>{}) 路由
-│                       #   ctx.modules.registerPage({...})            页面元数据
+│                       #   ctx.db.define([...])                      数据库定义（随 fiber 自动注销，数据保留）
+│                       #   ctx.server.route((app, {db, serverLog, dataDir})=>{}) 路由（scope 随 fiber 物理移除）
+│                       #   ctx.modules.registerPage({...})            页面元数据单一来源
 ├── index.html          # 页面：静态骨架 + #plugin-root + /web/kernel.js
 ├── style.css
 └── front/              # 前端插件（原生 ESM，不经打包直接加载）
@@ -264,15 +270,17 @@ modules/<模块id>/
     └── view*.js        #   组件实现（事件监听传 { signal }，组件返回 cleanup）
 ```
 
-- 模块元数据声明在后端插件的 `registerPage`（与 `modules/modules.json` 条目逐字段一致）；`nav` 字段决定模块出现在哪个导航页（`index` / `select` / `games`）；导航由 `GET /api/modules` 动态渲染，新增模块无需改动共享代码
+- 模块元数据只在后端插件的 `registerPage` 声明（单一来源 = `ctx.modules`；旧 `modules.json` 已删除）；`nav` 字段决定模块出现在哪个导航页（`index` / `select` / `games`）；导航由 `GET /api/modules` 动态渲染，新增模块无需改动共享代码
 
-- 三份装配清单（`modules/modules.json` + `server/plugins.json` + `web/front.json`）是模块生效的唯一依据；`enabled:false` 即不挂载——后端路由与页面 404、前端代码不下载，SQLite 数据保留
+- 两份装配清单（`server/plugins.json` + `web/front.json`）是模块生效的唯一依据；`enabled:false` 即不挂载——后端路由与页面 404、前端代码不下载，SQLite 数据保留。清单顶层为 `{ plugins: [...] }`
 
-- 模块后端路由被注入共享设施（`dbManager`、`serverLog`、`dataDir`），接口前缀建议包含模块 id（如 `/api/drag-...`），避免模块间冲突
+- 后端路由回调环境为 `{ db, serverLog, dataDir }`（`db` 即 `ctx.db` 服务）；发文件用 `ctx.server.sendFile(req, res, filePath)`，上传中间件用 `ctx.server.multer`；插件自包含（不得 require 项目内 `server/` 或 npm 包）。接口前缀建议包含模块 id（如 `/api/drag-...`），避免模块间冲突
 
 - 页面地址统一为 `/m/<id>/`（唯一例外：`/` 与 `/m/home/` 同为首页）
 
-- 生成脚手架：`node scripts/new-module.js my-feature "我的功能" [--server]`（自动追加三份清单条目）
+- 生成脚手架：`node scripts/new-module.js my-feature "我的功能" [--server]`（自动追加两份装配清单条目）
+
+- 插件契约：`module.exports = { name, inject, apply(ctx, config) }`；`inject` 只能是数组或对象（cordis rc.9 不支持字符串）；服务依赖由 Cordis 原生等待（未提供 → `PENDING`，启动收尾记 error 并跳过，管理面热挂直接拒绝），无静态 inject 白名单；`registerPage` / `db.define` / `onReady` / 前端 `register` / `registerComponent` 均自动绑定调用方 fiber 回收（自定义清理仍用 `ctx.effect`）；`config` 声明 `Config` schema 时由 Cordis 在同一条路径校验/归一化
 
 - 插件管理页 `/m/plugin-manager/`（本身也是插件）：启停后端插件（即时热重载，请求排空保证在途请求安全完成）、编辑 config、前端插件开关（刷新后生效）；「主题插件」标签提供主题插件组视图（整组启停 / 设为系统主题）
 
@@ -340,7 +348,7 @@ modules/<模块id>/
 答：将音乐放入 `resource/musics/` 对应组别目录（`1yearplus`、`1yearminus`、`1yearplus_ex`、`games_musics` 等），再到"音乐导入"页面导入，最后刷新页面。文件名建议避免特殊字符，格式建议 mp3 / wav。
 
 **问：如何新增功能模块？**
-答：运行 `node scripts/new-module.js <id> "名称"` 生成一对插件脚手架并自动追加三份清单条目；目录约定与插件规范详见 `AGENTS.md`。
+答：运行 `node scripts/new-module.js <id> "名称"` 生成一对插件脚手架并自动追加两份装配清单条目（`server/plugins.json` 与 `web/front.json`）；页面元数据直接写在 `plugin.js` 的 `registerPage`。目录约定与插件规范详见 `AGENTS.md`。
 
 **问：某个功能页面 404 了？**
 答：可能该插件被停用了。到 `/m/plugin-manager/` 查看状态并重新启用即可；停用不影响已保存的数据。

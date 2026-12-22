@@ -1,7 +1,9 @@
 # Y.Stage3 插件化解耦改造计划（Cordis 服务化）
 
-状态：进行中（分支 `refactor/cordis-decouple`）
-基线：19 个单测文件全绿、`node server.js --test-cordis` A1–A6.9 全绿、`node scripts/endpoint-diff.js --compare` 35/35 全绿。
+> **已实施（历史设计记录）**：本次 Cordis 服务化/解耦改造已落地；当前架构与契约请以 [`../AGENTS.md`](../AGENTS.md)、[`cordis-architecture.md`](./cordis-architecture.md) 与代码为准。本文保留改造时的设计决定、阶段与不变式作历史参考（文中的测试数量、路由/环境等为改造当时口径）。
+
+状态：已实施（历史设计记录，分支 `refactor/cordis-decouple`）
+基线：改造启动时 19 个单测文件全绿、`node server.js --test-cordis` A1–A6.9 全绿、`node scripts/endpoint-diff.js --compare` 35/35 全绿；完成后单测为 24 个文件（server 13 + web 11），基线 35/35 不重录直绿。
 
 ## 目标
 

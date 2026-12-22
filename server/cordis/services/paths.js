@@ -34,7 +34,6 @@ class PathsService extends Service {
   modulesDir() { return this.resolve().modulesDir; }
   backendManifestPath() { return this.resolve().backendManifestPath; }
   frontManifestPath() { return this.resolve().frontManifestPath; }
-  modulesManifestPath() { return this.resolve().modulesManifestPath; }
   isPortable() { return this.resolve().portable; }
   portable() { return this.isPortable(); }
 

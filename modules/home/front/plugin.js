@@ -34,7 +34,7 @@ export default {
 
             if (list.length === 0) {
               container.innerHTML =
-                "<p>暂无可用功能，请先在 modules/modules.json 中注册模块</p>";
+                "<p>暂无可用功能，请先在插件管理层启用页面插件</p>";
               return;
             }
 

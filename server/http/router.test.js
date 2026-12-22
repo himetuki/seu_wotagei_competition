@@ -548,6 +548,46 @@ test("微窗口：pathless scope 中间件（pattern null）不参与拦截—�
   assert.strictEqual(dispatch(r, "GET", "/real").res.statusCode, 404);
 });
 
+// ---- 尾部层（tailLayers）：404/错误兜底永远在主层（含运行期热挂插件层）之后 ----
+
+test("useTail：尾部层恒在主层之后；tail 注册后追加的主层（热挂路由）仍先于 tail 命中", () => {
+  const r = new YRouter();
+  r.useTail((req, res) => res.status(404).end("tail-404"));
+  // 运行期才出现的插件层（模拟热挂）：追加在 layers 末尾，但逻辑上仍早于 tail
+  r.createScope("plugin:p").get("/late", ok("late"));
+  assert.strictEqual(dispatch(r, "GET", "/late").res.body(), "late");
+  const miss = dispatch(r, "GET", "/missing");
+  assert.strictEqual(miss.res.statusCode, 404);
+  assert.strictEqual(miss.res.body(), "tail-404");
+  // tail 注册之后又注册的主层（如晚挂的共享路由）也先于 tail
+  r.use((req, res, next) => next());
+  r.get("/even-later", ok("even-later"));
+  assert.strictEqual(dispatch(r, "GET", "/even-later").res.body(), "even-later");
+});
+
+test("useTail：错误穿透到 tail 中的 4 参错误处理器（404 普通中间件被跳过）", () => {
+  const r = new YRouter();
+  r.get("/boom", (req, res, next) => next(new Error("boom")));
+  r.useTail((req, res) => res.status(404).end("should-not-run"));
+  r.useTail((err, req, res, next) => res.status(500).end("err:" + err.message));
+  const { res } = dispatch(r, "GET", "/boom");
+  assert.strictEqual(res.statusCode, 500);
+  assert.strictEqual(res.body(), "err:boom");
+});
+
+test("removeOwnerLayers：只移除指定 owner 的层，同 scope 其它 owner 的层保留", () => {
+  const r = new YRouter();
+  const ownerA = { name: "A" };
+  const ownerB = { name: "B" };
+  r.createScope("plugin:shared", ownerA).get("/a", ok("a"));
+  r.createScope("plugin:shared", ownerB).get("/b", ok("b"));
+  r.removeOwnerLayers(ownerA);
+  assert.strictEqual(dispatch(r, "GET", "/a").res.statusCode, 404);
+  assert.strictEqual(dispatch(r, "GET", "/b").res.body(), "b");
+  r.removeScope("plugin:shared");
+  assert.strictEqual(dispatch(r, "GET", "/b").res.statusCode, 404);
+});
+
 if (require.main === module) {
   runTests("server/http/router.test.js").then((code) => process.exit(code));
 }

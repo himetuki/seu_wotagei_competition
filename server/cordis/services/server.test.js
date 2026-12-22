@@ -332,6 +332,51 @@ test("assembleBackend：config 热更新走 cordis fiber.update（保持 fiber u
   }
 });
 
+test("assembleBackend：插件 Config schema 经 cordis 校验/归一化；非法 config 更新被拒且旧值仍生效", async () => {
+  const src = [
+    "const Config = {",
+    "  '~standard': {",
+    "    version: 1, vendor: 'unit',",
+    "    validate(v) {",
+    "      const n = Number(v && v.v);",
+    "      if (!Number.isFinite(n)) return { issues: [{ message: 'v 必须为数字' }] };",
+    "      return { value: { v: n } };",
+    "    },",
+    "  },",
+    "};",
+    "module.exports = {",
+    "  name: 'unit-probe-config',",
+    "  inject: ['server'],",
+    "  Config,",
+    "  apply(ctx, config) {",
+    "    ctx.server.route((app) => app.get('/unit-probe-config', (req, res) => {",
+    "      res.json({ v: config.v, type: typeof config.v });",
+    "    }));",
+    "  },",
+    "};",
+  ].join("\n");
+  const t = await assembleTemp(
+    [{ target: "modules/unit-probe-config", enabled: true, config: { v: "5" } }],
+    [["unit-probe-config", src]]
+  );
+  try {
+    assert.strictEqual(t.result.errors.length, 0, t.result.errors.map((e) => e.message).join(";"));
+    let r = dispatch(t.app, "GET", "/unit-probe-config");
+    assert.deepStrictEqual(JSON.parse(r.res.body()), { v: 5, type: "number" }, "初始 config 应被 Config 归一化");
+    const upd = await t.result.ctx.assembly.setConfig("unit-probe-config", { v: "7" });
+    assert.strictEqual(upd.ok, true, JSON.stringify(upd));
+    r = dispatch(t.app, "GET", "/unit-probe-config");
+    assert.deepStrictEqual(JSON.parse(r.res.body()), { v: 7, type: "number" });
+    const bad = await t.result.ctx.assembly.setConfig("unit-probe-config", { v: "abc" });
+    assert.strictEqual(bad.ok, false);
+    assert.ok(/invalid config|v 必须为数字/.test(bad.error), bad.error);
+    r = dispatch(t.app, "GET", "/unit-probe-config");
+    assert.deepStrictEqual(JSON.parse(r.res.body()), { v: 7, type: "number" }, "非法更新不应破坏旧配置");
+  } finally {
+    cleanupTemp(t);
+  }
+});
+
 test("assembleBackend：reload 逐出缓存重建 fiber；toggle 禁用 404 / 启用还原；投影序不变", async () => {
   const g = globalThis;
   g.__unitApplies = 0; g.__unitUids = []; g.__unitDisposals = 0;
