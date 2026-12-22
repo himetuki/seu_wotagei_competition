@@ -32,10 +32,10 @@ module.exports = {
     ]);
 
     // ---- 原 modules/battle-group1-2/server/routes.js 回调整体迁入 ----
-    ctx.server.route((app, { dbManager, serverLog }) => {
+    ctx.server.route((app, { db, serverLog }) => {
       function getDB(name) {
         try {
-          return dbManager.get(name);
+          return db.get(name);
         } catch (error) {
           serverLog(`获取数据库[${name}]失败: ${error.message}`, "error");
           throw error;
@@ -107,11 +107,11 @@ module.exports = {
             return res.status(400).send("操作未确认");
           }
 
-          let db;
+          let targetDb;
           if (chapter === 1) {
-            db = dbManager.get("battle-group1-process");
+            targetDb = db.get("battle-group1-process");
           } else if (chapter === 2) {
-            db = dbManager.get("battle-group1-2-process");
+            targetDb = db.get("battle-group1-2-process");
           } else {
             return res.status(400).send("无效的章节");
           }
@@ -133,7 +133,7 @@ module.exports = {
             lastUpdate: new Date().toISOString(),
           };
 
-          db.setState(defaultState).write();
+          targetDb.setState(defaultState).write();
           console.log(`已重置章节${chapter}的battle-process数据`);
           res.status(200).send("重置成功");
         } catch (error) {
@@ -151,7 +151,7 @@ module.exports = {
             return res.status(400).send("无效的选手数据");
           }
 
-          const currentState = dbManager
+          const currentState = db
             .get("battle-group1-2-process")
             .getState();
           currentState.players = players;
@@ -179,7 +179,7 @@ module.exports = {
           currentState.playerStats = playerStats;
           currentState.lastUpdate = new Date().toISOString();
 
-          dbManager.get("battle-group1-2-process").setState(currentState).write();
+          db.get("battle-group1-2-process").setState(currentState).write();
           console.log("成功更新battle-group1-2-process.json中的选手数据");
           res.status(200).send("更新成功");
         } catch (error) {
@@ -200,6 +200,5 @@ module.exports = {
       nav: ["select"],
       order: 11,
     });
-    ctx.effect(() => () => ctx.modules.unregister("battle-group1-2"));
   },
 };

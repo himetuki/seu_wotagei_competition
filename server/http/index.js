@@ -18,6 +18,12 @@ function createApp() {
     };
   }
 
+  // 尾部层（404/错误兜底）：始终排在主层（含运行期热挂插件路由）之后
+  app.useTail = (...fns) => {
+    router.useTail(...fns);
+    return app;
+  };
+
   // S9：listen 返回原生 http.Server 实例
   app.listen = function listen(port, cb) {
     const server = http.createServer((req, res) => app.handle(req, res));

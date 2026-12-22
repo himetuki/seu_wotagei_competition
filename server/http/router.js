@@ -105,6 +105,9 @@ function flatten(arr) {
 class YRouter {
   constructor(scope = "root") {
     this.layers = [];
+    // 尾部层（404/错误兜底等）：永远在主层（含热重挂的插件层）之后分发，
+    // 从而消除“注册序 = 匹配优先序”下热重挂路由被 404 抢先应答的问题。
+    this.tailLayers = [];
     this.scope = scope; // 直接注册到本路由器的 layer 的归属 scope
     // P6a 请求排空状态（per-router：scope 名在本路由器 layers 内解析）
     this._inflight = new Map(); // scope -> 在飞请求数（(请求, scope) 去重后计数）
@@ -131,6 +134,17 @@ class YRouter {
     return this;
   }
 
+  // 尾部中间件：主层全部未处理（或错误穿透）后才进入，注册序即 tail 内顺序。
+  // 语义与 use(fn) 相同（无路径中间件），但独立于 layers 数组，插件热挂/热卸不会越过它。
+  useTail(...fns) {
+    for (const fn of flatten(fns)) {
+      if (typeof fn === "function") {
+        this.tailLayers.push({ kind: "mw", method: null, pattern: null, handlers: [fn], scope: this.scope });
+      }
+    }
+    return this;
+  }
+
   _route(method, path, fns) {
     const handlers = flatten(fns).filter((f) => typeof f === "function");
     if (!handlers.length) return this;
@@ -145,8 +159,14 @@ class YRouter {
   all(path, ...fns) { return this._route("ALL", path, fns); }
 
   // per-plugin scope：返回与 Express app 同面的注册面，注册项全部标记 scope（v2 §1.5）
-  createScope(name) {
-    const reg = (layer) => { layer.scope = name; this.layers.push(layer); return scopeFacade; };
+  // owner：可选注册方令牌（fiber），用于“子插件继承父 scope 但只移除自己的层”。
+  createScope(name, owner = null) {
+    const reg = (layer) => {
+      layer.scope = name;
+      if (owner) layer.owner = owner;
+      this.layers.push(layer);
+      return scopeFacade;
+    };
     const mk = (method) => (path, ...fns) =>
       reg({ kind: "route", method, pattern: compileSegments(path), handlers: flatten(fns).filter((f) => typeof f === "function"), scope: name });
     const scopeFacade = {
@@ -172,6 +192,11 @@ class YRouter {
   // 物理移除：splice 掉该 scope 的全部 layer（卸载插件后其端点立刻 404）
   removeScope(name) {
     this.layers = this.layers.filter((l) => l.scope !== name);
+  }
+
+  // 只移除某个注册方（fiber）登记的 layer（scope 仍被父/其它插件共享时用）
+  removeOwnerLayers(owner) {
+    this.layers = this.layers.filter((l) => l.owner !== owner);
   }
 
   // ---- P6a 请求排空 ----
@@ -294,6 +319,9 @@ class YRouter {
   // Connect 式分发。out = 父路由器的续延（前缀挂载递归用）；根调用不传。
   handle(req, res, out) {
     const layers = this.layers;
+    const tailLayers = this.tailLayers;
+    const totalLayers = layers.length + tailLayers.length;
+    const layerAt = (idx) => (idx < layers.length ? layers[idx] : tailLayers[idx - layers.length]);
     const self = this; // P6a：step 内访问排空状态与 503 应答
     let i = 0;
     let pendingErr = null;
@@ -315,8 +343,8 @@ class YRouter {
 
     function step() {
       if (res.writableEnded) return;
-      while (i < layers.length) {
-        const layer = layers[i++];
+      while (i < totalLayers) {
+        const layer = layerAt(i++);
 
         // 前缀挂载：错误态直接跳过（Express 中错误穿透 router 找 4 参处理器）
         if (layer.kind === "mount") {

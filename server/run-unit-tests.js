@@ -35,6 +35,8 @@ const FILES = [
   // L1 共享库补充：定时器登记表（组件卸载安全）+ body class 引用计数开关
   "web/lib/timers.test.js",
   "web/lib/body-class.test.js",
+  // 前端内核服务生命周期（Service 化 + fiber 自动注销 + assemblePage dispose）
+  "web/kernel-lifecycle.test.js",
 ];
 
 let failed = 0;

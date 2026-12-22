@@ -2,11 +2,12 @@
  * web 前端内核单测 —— P3a（node 侧，无浏览器/DOM）
  *
  * 覆盖：
- *   - loader.mjs 纯逻辑：清单解析/enabled 过滤/target 匹配/pages 覆盖/moduleId 解析/inject 白名单
- *   - kernel.mjs assemblePage 全流程（真 cordis Context + 真 ui/api/state 服务 + 假插件）：
+ *   - loader.mjs 纯逻辑：清单解析/enabled 过滤/target 匹配/pages 覆盖/moduleId 解析
+ *     （已移除 KNOWN_SERVICES/unknownInjects 预校验，由 Cordis 原生 inject + kernel PENDING 检测替代）
+ *   - kernel.mjs assemblePage 全流程（真 cordis Context + 真 ui/api/state Service + 假插件）：
  *     挂载注册组件 → render 注入 container、kernel:ready 事件、cleanup 契约、占位渲染、
- *     enabled:false 不 import、未知 inject 跳过
- *   - api.mjs 走真 http.Server：JSON/纯文本/非 2xx throw 带 status
+ *     enabled:false 不 import、PENDING fiber 记错并 dispose
+ *   - api.mjs 走真 http.Server：JSON/纯文本/非 2xx throw 带 status（api 为 ApiService）
  *   - 静态接线回归：/web/kernel.js 别名 → web/dist/kernel.js、/web/front.json 直读
  *
  * 风格跟随 server/http/static.test.js：真实 http.Server 验证静态层；harness 用 server/test-lib。
@@ -127,13 +128,22 @@ test("primaryEntry：本模块条目优先，缺省回退首条", async () => {
   assert.strictEqual(primaryEntry([], "drag"), null);
 });
 
-test("unknownInjects：string/array inject，白名单 ui/api/state", async () => {
-  const { unknownInjects } = await importLoader();
-  assert.deepStrictEqual(unknownInjects({ inject: ["ui", "api"] }), []);
-  assert.deepStrictEqual(unknownInjects({ inject: "ui" }), []);
-  assert.deepStrictEqual(unknownInjects({ inject: ["ui", "server"] }), ["server"]);
-  assert.deepStrictEqual(unknownInjects({ inject: ["uui"] }), ["uui"]);
-  assert.deepStrictEqual(unknownInjects({}), []);
+test("loader 导出面：保留清单逻辑导出，移除 KNOWN_SERVICES/unknownInjects 预校验", async () => {
+  const loader = await importLoader();
+  assert.strictEqual("KNOWN_SERVICES" in loader, false, "不再导出 KNOWN_SERVICES 静态白名单");
+  assert.strictEqual("unknownInjects" in loader, false, "不再导出 unknownInjects 预校验");
+  for (const name of [
+    "parseManifest",
+    "targetId",
+    "matchPage",
+    "pluginsForPage",
+    "primaryEntry",
+    "moduleIdFromPath",
+    "pluginUrl",
+  ]) {
+    assert.strictEqual(typeof loader[name], "function", `保留导出 ${name}`);
+  }
+  assert.strictEqual(loader.pluginUrl("drag"), "/m/drag/front/plugin.js");
 });
 
 // ---- kernel.mjs assemblePage 全流程（真 cordis + 真服务 + 假插件） ----
@@ -257,17 +267,49 @@ test("assemblePage：enabled:false 不 import；挂载失败收集进 errors 不
   assert.ok(ctx.ui, "后续插件装配未中断");
 });
 
-test("assemblePage：未知 inject 的插件跳过（防 fiber PENDING 死锁）", async () => {
+test("assemblePage：PENDING fiber（inject 未提供）记错不挂起、dispose 无残留，后续插件照常装配", async () => {
   const { assemblePage } = await importKernel();
-  const { errors } = await assemblePage({
+  const container = fakeContainer();
+  const pendingPlugin = {
+    name: "pending-front",
+    inject: ["ui", "ghostService"],
+    apply() {
+      throw new Error("PENDING 插件不应执行 apply");
+    },
+  };
+  const okPlugin = {
+    name: "ok-front",
+    inject: ["ui"],
+    apply(ctx2) {
+      ctx2.ui.register({ key: "ok", component: (el) => (el.innerHTML = "<b>ok</b>") });
+    },
+  };
+  const logs = [];
+  const { ctx, errors } = await assemblePage({
     moduleId: "drag",
-    manifest: { plugins: [{ target: "modules/drag" }] },
-    container: fakeContainer(),
-    log: () => {},
-    loadPlugin: async () => ({ name: "bad", inject: ["server"], apply() {} }),
+    manifest: {
+      plugins: [
+        { target: "modules/drag" },
+        { target: "modules/ok", pages: ["drag"] },
+      ],
+    },
+    container,
+    log: (m) => logs.push(m),
+    loadPlugin: async (id) => (id === "drag" ? pendingPlugin : okPlugin),
   });
-  assert.strictEqual(errors.length, 1);
-  assert.ok(/未知服务/.test(errors[0].message));
+  assert.strictEqual(errors.length, 1, "PENDING fiber 记入 errors，不挂起装配");
+  assert.ok(errors[0] instanceof Error);
+  assert.ok(errors[0].message.includes("drag"), "错误消息含插件 id");
+  assert.ok(errors[0].message.includes("ghostService"), "错误消息含未满足的 inject 名单");
+  assert.ok(!errors[0].message.includes("ui,"), "已满足的 ui 不列入未满足名单");
+  assert.ok(logs.some((m) => /插件 drag 挂载失败/.test(m)), "失败经 log 上报");
+  assert.strictEqual(ctx.registry.has(pendingPlugin), false, "PENDING fiber 已 dispose，不留在已装配集合");
+  assert.strictEqual(ctx.registry.has(okPlugin), true, "后续插件正常挂载");
+  // 本次页面 key = drag 无页面登记 → 占位；ok 插件页面登记仍生效
+  assert.ok(container.innerHTML.includes("插件未启用或未提供界面"));
+  const okContainer = fakeContainer();
+  ctx.ui.render("ok", null, okContainer);
+  assert.strictEqual(okContainer.innerHTML, "<b>ok</b>");
 });
 
 test("assemblePage：key 未注册组件 → 占位提示；null moduleId 不渲染", async () => {
@@ -335,7 +377,7 @@ test("ui 契约：重复 render 先调旧 cleanup；unregister 当前 key 触发
   assert.throws(() => ctx.ui.register({ component: () => {} }), /key/);
 });
 
-test("state 契约：set/get + state:changed 广播 { key, val }", async () => {
+test("state 契约：set/get + state:changed 广播 { key, val }（插件内 set 也到达 root 监听）", async () => {
   const { assemblePage, createFrontendRoot } = await importKernel();
   const seen = [];
   const manifest = { plugins: [{ target: "modules/drag" }] };
@@ -348,19 +390,29 @@ test("state 契约：set/get + state:changed 广播 { key, val }", async () => {
       root.on("state:changed", (p) => seen.push(p));
       return root;
     },
-    loadPlugin: async () => ({ name: "d", inject: [], apply() {} }),
+    loadPlugin: async () => ({
+      name: "d",
+      inject: ["state"],
+      apply(pctx) {
+        pctx.state.set("fromPlugin", 1);
+      },
+    }),
   });
+  assert.strictEqual(ctx.state.get("fromPlugin"), 1);
   ctx.state.set("round", 2);
   assert.strictEqual(ctx.state.get("round"), 2);
   assert.strictEqual(ctx.state.get("nope"), undefined);
-  assert.deepStrictEqual(seen, [{ key: "round", val: 2 }]);
+  assert.deepStrictEqual(seen, [
+    { key: "fromPlugin", val: 1 },
+    { key: "round", val: 2 },
+  ]);
 });
 
 // ---- api 服务（真 http.Server） ----
 
-test("api：get JSON / post 回显 / 纯文本回退 / 非 2xx throw 带 status", async () => {
-  const { installApi } = await importApi();
-  const { Context } = await import("cordis");
+test("api：get JSON / post 回显 / 纯文本回退 / 非 2xx throw 带 status（ApiService）", async () => {
+  const { installApi, ApiService } = await importApi();
+  const { Context, Service } = await import("cordis");
   const server = http.createServer((req, res) => {
     if (req.url === "/api/ping") {
       res.type = "application/json";
@@ -373,6 +425,9 @@ test("api：get JSON / post 回显 / 纯文本回退 / 非 2xx throw 带 status"
         res.setHeader("Content-Type", "application/json");
         res.end(JSON.stringify({ received: JSON.parse(body) }));
       });
+    } else if (req.url === "/api/del" && req.method === "DELETE") {
+      res.setHeader("Content-Type", "application/json");
+      res.end('{"deleted":true}');
     } else if (req.url === "/api/text") {
       res.end("保存成功"); // 无 JSON Content-Type，验证纯文本回退
     } else if (req.url === "/api/boom") {
@@ -388,19 +443,37 @@ test("api：get JSON / post 回显 / 纯文本回退 / 非 2xx throw 带 status"
   try {
     const ctx = new Context();
     const api = installApi(ctx, { base });
+    assert.ok(api instanceof ApiService && api instanceof Service, "installApi 返回 ApiService（Service 子类）");
+    assert.ok(ctx.api instanceof ApiService, "服务已 provide：插件可经 ctx.api 访问");
     assert.deepStrictEqual(await api.get("/api/ping"), { ok: true });
+    assert.deepStrictEqual(await ctx.api.get("/api/ping"), { ok: true }, "经 ctx.api 代理调用同语义");
     assert.deepStrictEqual(await api.post("/api/echo", { a: 1 }), { received: { a: 1 } });
+    assert.deepStrictEqual(await ctx.api.post("/api/echo"), { received: {} }, "post 缺省 body = {}");
+    assert.deepStrictEqual(await api.del("/api/del"), { deleted: true });
     assert.strictEqual(await api.get("/api/text"), "保存成功");
     await assert.rejects(
       () => api.get("/api/boom"),
-      (e) => e.status === 500 && /HTTP 500/.test(e.message)
+      (e) => e.status === 500 && /HTTP 500/.test(e.message) && /炸了/.test(e.message)
     );
     await assert.rejects(
       () => api.get("/api/missing"),
       (e) => e.status === 404
     );
-    // 服务已 provide：插件可经 ctx.api 访问
-    assert.strictEqual(ctx.api, api);
+    // 插件注入 api 后经 ctx.api 调用：base 与请求封装在 traceable Service 下保持
+    let fromPlugin = null;
+    const fiber = await ctx.plugin({
+      name: "api-caller",
+      inject: ["api"],
+      async apply(pctx) {
+        fromPlugin = {
+          ping: await pctx.api.get("/api/ping"),
+          text: await pctx.api.get("/api/text"),
+        };
+      },
+    });
+    assert.strictEqual(fiber.state, 2, "api-caller 激活");
+    assert.deepStrictEqual(fromPlugin, { ping: { ok: true }, text: "保存成功" });
+    await fiber.dispose();
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }

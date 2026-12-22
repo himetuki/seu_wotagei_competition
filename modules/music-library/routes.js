@@ -1,20 +1,25 @@
 /**
- * 音乐文件路由模块（P13 自 server/routes/music-routes.js 迁入 music-library 功能件）
+ * 音乐文件路由模块（music-library 后端功能件）
  * 处理音乐文件的上传、扫描和管理。
- * 形态改造：Express Router（app.use("/api", router)）→ 平铺 registerMusicRoutes(app)，
- * 各端点路径补 /api 前缀（行为与迁移前逐字节一致，endpoint-diff 35/35 验收）。
+ * 自包含改造：scanner / log / paths / multer / multerVersion 全部经第二参注入，
+ * 本文件仅 require Node 内置模块（path / fs）。
+ * 形态：平铺 registerMusicRoutes(app, deps)，各端点路径带 /api 前缀
+ * （端点路径/方法/状态码/响应体/错误文案与迁移前逐字节一致）。
  */
 const path = require("path");
 const fs = require("fs");
-const multer = require("multer");
-const { serverLog, safeBasename, safeJoin } = require("../../server/utils");
-const musicScanner = require("./scanner");
 
 /**
- * 注册全部音乐路由（原 app.use("/api", router) 的平铺等价形态）
+ * 注册全部音乐路由
  * @param {object} app y-router app（(req,res,next) 风格与 Express 一致）
+ * @param {object} deps 注入依赖
+ * @param {object} deps.scanner 音乐扫描器（createMusicScanner 返回值）
+ * @param {Function} deps.log 日志函数 (msg, type?)
+ * @param {object} deps.paths 路径/安全工具（safeJoin / safeBasename）
+ * @param {Function} deps.multer 由 app 注入的 multer
+ * @param {string} deps.multerVersion 由 app 注入的 multer 版本号
  */
-function registerMusicRoutes(app) {
+function registerMusicRoutes(app, { scanner, log, paths, multer, multerVersion }) {
 // 获取音乐文件数量
 app.get("/api/music_count", (req, res) => {
   try {
@@ -26,10 +31,10 @@ app.get("/api/music_count", (req, res) => {
       });
     }
 
-    const result = musicScanner.getMusicCount(group);
+    const result = scanner.getMusicCount(group);
     res.json({ count: result.count, success: result.success });
   } catch (error) {
-    serverLog(`获取音乐数量失败: ${error.message}`, "error");
+    log(`获取音乐数量失败: ${error.message}`, "error");
     res.status(500).json({
       success: false,
       error: `服务器错误: ${error.message}`,
@@ -49,7 +54,7 @@ app.post("/api/check_music_files", (req, res) => {
       });
     }
 
-    const config = musicScanner.findConfigByGroup(group);
+    const config = scanner.findConfigByGroup(group);
 
     if (!config) {
       return res.status(400).json({
@@ -58,7 +63,7 @@ app.post("/api/check_music_files", (req, res) => {
       });
     }
 
-    const dir = musicScanner.resolveMusicDir(config.dir);
+    const dir = scanner.resolveMusicDir(config.dir);
     const existingFiles = [];
 
     for (const file of files) {
@@ -70,14 +75,14 @@ app.post("/api/check_music_files", (req, res) => {
           error: "参数错误：files 数组的每项须为含 name 字符串的对象",
         });
       }
-      const safeName = safeBasename(file.name);
+      const safeName = paths.safeBasename(file.name);
       if (!safeName) {
         return res.status(400).json({
           success: false,
           error: "非法文件名",
         });
       }
-      if (fs.existsSync(safeJoin(dir, safeName))) {
+      if (fs.existsSync(paths.safeJoin(dir, safeName))) {
         existingFiles.push(file.name);
       }
     }
@@ -87,7 +92,7 @@ app.post("/api/check_music_files", (req, res) => {
       existingFiles,
     });
   } catch (error) {
-    serverLog(`检查音乐文件失败: ${error.message}`, "error");
+    log(`检查音乐文件失败: ${error.message}`, "error");
     res.status(500).json({
       success: false,
       error: `服务器错误: ${error.message}`,
@@ -99,7 +104,7 @@ app.post("/api/check_music_files", (req, res) => {
 app.post("/api/upload_music", (req, res) => {
   try {
     // 添加详细日志用于调试
-    serverLog(
+    log(
       `接收到上传请求，headers: ${JSON.stringify(req.headers)}`,
       "info"
     );
@@ -108,14 +113,14 @@ app.post("/api/upload_music", (req, res) => {
     const group = req.query.group;
 
     if (!group) {
-      serverLog("URL参数中无组别参数", "error");
+      log("URL参数中无组别参数", "error");
       return res.status(400).json({
         success: false,
         error: "请在URL查询参数中提供group参数",
       });
     }
 
-    serverLog(`从URL参数获取组别: ${group}`, "info");
+    log(`从URL参数获取组别: ${group}`, "info");
 
     // 修改multer配置中的目标目录设置方式
     const uploadHandler = multer({
@@ -130,18 +135,18 @@ app.post("/api/upload_music", (req, res) => {
             }
 
             // 根据组别选择对应的目录
-            const config = musicScanner.findConfigByGroup(uploadGroup);
+            const config = scanner.findConfigByGroup(uploadGroup);
 
             if (!config) {
               return cb(new Error(`未找到组别: ${uploadGroup}`));
             }
 
-            const uploadDir = musicScanner.resolveMusicDir(config.dir);
+            const uploadDir = scanner.resolveMusicDir(config.dir);
 
             // 确保目录存在
             if (!fs.existsSync(uploadDir)) {
               fs.mkdirSync(uploadDir, { recursive: true });
-              serverLog(`已创建上传目录: ${uploadDir}`, "info");
+              log(`已创建上传目录: ${uploadDir}`, "info");
             }
 
             cb(null, uploadDir);
@@ -166,7 +171,7 @@ app.post("/api/upload_music", (req, res) => {
             // 保留原始文件名，但拒绝 Windows 危险名：busboy 已剥离目录成分，此处再
             // 拒保留设备名（CON.mp3 等命中设备语义）与冒号（x.mp3:ads 产生 NTFS ADS
             // 隐藏数据流）；结尾点/空格名由后续扩展名白名单兜住
-            const base = safeBasename(name);
+            const base = paths.safeBasename(name);
             if (!base || base.includes(":") ||
                 /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(base)) {
               return cb(new Error(`不支持的文件名: ${file.originalname}`));
@@ -180,7 +185,7 @@ app.post("/api/upload_music", (req, res) => {
       limits: { fileSize: 50 * 1024 * 1024 }, // 50MB
       fileFilter: function (req, file, cb) {
         // 完全放行所有文件，我们将在接收后再验证
-        serverLog(
+        log(
           `接收文件上传请求: ${file.originalname}, mimetype: ${file.mimetype}`,
           "info"
         );
@@ -193,7 +198,7 @@ app.post("/api/upload_music", (req, res) => {
       if (err) {
         // 记录详细的multer错误信息
         const errorMessage = err.message || "未知错误";
-        serverLog(`Multer错误: ${errorMessage}`, "error");
+        log(`Multer错误: ${errorMessage}`, "error");
 
         if (err.code === "LIMIT_FILE_SIZE") {
           return res.status(400).json({
@@ -215,7 +220,7 @@ app.post("/api/upload_music", (req, res) => {
 
       // 检查是否收到文件
       if (!req.file) {
-        serverLog("没有收到文件数据", "error");
+        log("没有收到文件数据", "error");
         return res.status(400).json({
           success: false,
           error: "没有收到文件，请确保表单中包含file字段",
@@ -227,7 +232,7 @@ app.post("/api/upload_music", (req, res) => {
       const filepath = req.file.path;
       const mimetype = req.file.mimetype;
 
-      serverLog(
+      log(
         `接收到文件: ${filename}, 类型: ${mimetype}, 路径: ${filepath}`,
         "info"
       );
@@ -241,7 +246,7 @@ app.post("/api/upload_music", (req, res) => {
       const validMimePattern = /audio\/(mpeg|mp3|wav|wave|flac|ogg|x-flac)/i;
       const isValidMime = validMimePattern.test(mimetype);
 
-      serverLog(
+      log(
         `文件类型检测: 扩展名=${isValidExt}, MIME=${isValidMime}, ext=${ext}`,
         "info"
       );
@@ -253,9 +258,9 @@ app.post("/api/upload_music", (req, res) => {
         // 删除已上传的文件
         try {
           fs.unlinkSync(filepath);
-          serverLog(`已删除无效文件: ${filepath}`, "info");
+          log(`已删除无效文件: ${filepath}`, "info");
         } catch (unlinkErr) {
-          serverLog(`删除无效文件失败: ${unlinkErr.message}`, "error");
+          log(`删除无效文件失败: ${unlinkErr.message}`, "error");
         }
 
         return res.status(400).json({
@@ -265,13 +270,13 @@ app.post("/api/upload_music", (req, res) => {
       }
 
       try {
-        serverLog(
+        log(
           `文件上传成功: ${req.file.originalname}, 组别: ${group}`,
           "info"
         );
 
         // 上传成功后，重新扫描该目录，更新JSON
-        const scanResult = musicScanner.scanMusicDir(group);
+        const scanResult = scanner.scanMusicDir(group);
 
         res.json({
           success: true,
@@ -280,7 +285,7 @@ app.post("/api/upload_music", (req, res) => {
           scanResult,
         });
       } catch (scanError) {
-        serverLog(`扫描目录失败: ${scanError.message}`, "error");
+        log(`扫描目录失败: ${scanError.message}`, "error");
         res.status(500).json({
           success: false,
           error: `文件已上传，但扫描失败: ${scanError.message}`,
@@ -288,7 +293,7 @@ app.post("/api/upload_music", (req, res) => {
       }
     });
   } catch (error) {
-    serverLog(`上传处理器错误: ${error.message}`, "error");
+    log(`上传处理器错误: ${error.message}`, "error");
     res.status(500).json({
       success: false,
       error: `上传处理失败: ${error.message}`,
@@ -309,12 +314,10 @@ app.get("/api/upload_status", (req, res) => {
     res.json({
       success: true,
       uploaderReady: multerAvailable,
-      version: multerAvailable
-        ? require("multer/package.json").version
-        : "not installed",
+      version: multerAvailable ? multerVersion : "not installed",
     });
   } catch (error) {
-    serverLog(`检查上传状态失败: ${error.message}`, "error");
+    log(`检查上传状态失败: ${error.message}`, "error");
     res.json({
       success: false,
       uploaderReady: false,
@@ -335,7 +338,7 @@ app.post("/api/update_music_list", (req, res) => {
       });
     }
 
-    const result = musicScanner.scanMusicDir(group);
+    const result = scanner.scanMusicDir(group);
     res.json({
       success: result.success,
       count: result.count,
@@ -343,7 +346,7 @@ app.post("/api/update_music_list", (req, res) => {
       ...result,
     });
   } catch (error) {
-    serverLog(`更新音乐列表失败: ${error.message}`, "error");
+    log(`更新音乐列表失败: ${error.message}`, "error");
     res.status(500).json({
       success: false,
       error: `更新失败: ${error.message}`,
@@ -354,13 +357,13 @@ app.post("/api/update_music_list", (req, res) => {
 // 扫描所有音乐目录
 app.post("/api/scan_all_music", (req, res) => {
   try {
-    const results = musicScanner.scanAllMusicDirs();
+    const results = scanner.scanAllMusicDirs();
     res.json({
       success: true,
       results,
     });
   } catch (error) {
-    serverLog(`扫描所有音乐目录失败: ${error.message}`, "error");
+    log(`扫描所有音乐目录失败: ${error.message}`, "error");
     res.status(500).json({
       success: false,
       error: `扫描失败: ${error.message}`,
@@ -379,7 +382,7 @@ app.get("/api/music_files", (req, res) => {
       });
     }
 
-    const config = musicScanner.findConfigByGroup(group);
+    const config = scanner.findConfigByGroup(group);
 
     if (!config) {
       return res.status(400).json({
@@ -388,7 +391,7 @@ app.get("/api/music_files", (req, res) => {
       });
     }
 
-    const dir = musicScanner.resolveMusicDir(config.dir);
+    const dir = scanner.resolveMusicDir(config.dir);
     let files = [];
 
     // 确保目录存在
@@ -411,7 +414,7 @@ app.get("/api/music_files", (req, res) => {
       count: files.length,
     });
   } catch (error) {
-    serverLog(`获取音乐文件列表失败: ${error.message}`, "error");
+    log(`获取音乐文件列表失败: ${error.message}`, "error");
     res.status(500).json({
       success: false,
       error: `服务器错误: ${error.message}`,
@@ -433,7 +436,7 @@ app.post("/api/move_to_recycle", (req, res) => {
 
     // 只接受纯文件名：filename 来自请求体，含目录成分（../ 等）一律拒绝，
     // 防其逃逸出音乐目录读写任意文件
-    const safeName = safeBasename(filename);
+    const safeName = paths.safeBasename(filename);
     if (!safeName) {
       return res.status(400).json({
         success: false,
@@ -441,7 +444,7 @@ app.post("/api/move_to_recycle", (req, res) => {
       });
     }
 
-    const config = musicScanner.findConfigByGroup(group);
+    const config = scanner.findConfigByGroup(group);
 
     if (!config) {
       return res.status(400).json({
@@ -450,9 +453,9 @@ app.post("/api/move_to_recycle", (req, res) => {
       });
     }
 
-    // 源文件路径（safeName 已剥离目录成分，safeJoin 再断言未越出该音乐目录）
-    const musicDir = musicScanner.resolveMusicDir(config.dir);
-    const sourcePath = safeJoin(musicDir, safeName);
+    // 源文件路径（safeName 已剥离目录成分，paths.safeJoin 再断言未越出该音乐目录）
+    const musicDir = scanner.resolveMusicDir(config.dir);
+    const sourcePath = paths.safeJoin(musicDir, safeName);
 
     // 检查源文件是否存在
     if (!fs.existsSync(sourcePath)) {
@@ -463,8 +466,8 @@ app.post("/api/move_to_recycle", (req, res) => {
     }
 
     // 确保回收文件夹存在
-    const recycleDir = safeJoin(
-      musicScanner.resolveMusicDir(path.join("resource", "musics", "musics_free"))
+    const recycleDir = paths.safeJoin(
+      scanner.resolveMusicDir(path.join("resource", "musics", "musics_free"))
     );
     if (!fs.existsSync(recycleDir)) {
       fs.mkdirSync(recycleDir, { recursive: true });
@@ -478,7 +481,7 @@ app.post("/api/move_to_recycle", (req, res) => {
     let targetPath = null;
     try {
       for (let seq = 0; targetPath === null; seq += 1) {
-        const candidate = safeJoin(
+        const candidate = paths.safeJoin(
           recycleDir,
           seq === 0 ? `${timestamp}_${safeName}` : `${timestamp}_${seq}_${safeName}`
         );
@@ -515,14 +518,14 @@ app.post("/api/move_to_recycle", (req, res) => {
     }
 
     // 更新JSON文件
-    const result = musicScanner.scanMusicDir(group);
+    const result = scanner.scanMusicDir(group);
     res.json({
       success: true,
       message: `文件 ${filename} 已移动到回收文件夹`,
       scanResult: result,
     });
   } catch (error) {
-    serverLog(`移动音乐文件失败: ${error.message}`, "error");
+    log(`移动音乐文件失败: ${error.message}`, "error");
     res.status(500).json({
       success: false,
       error: `服务器错误: ${error.message}`,

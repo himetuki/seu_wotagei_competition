@@ -23,11 +23,9 @@ function setupRoutes(app, APP_ROOT, dataDir) {
   // 设置静态文件路由
   setupStaticRoutes(app, APP_ROOT, dataDir);
 
-  // 添加404处理
-  app.use(handle404);
-
-  // 添加错误处理
-  app.use(handleErrors);
+  // 404/错误兜底进入 router 尾部层：始终在全部主层（含运行期热挂的插件路由）之后分发
+  app.useTail(handle404);
+  app.useTail(handleErrors);
 
   serverLog("所有路由设置完成");
 }

@@ -24,10 +24,10 @@ module.exports = {
     ]);
 
     // ---- 原 modules/group-battle/server/routes.js 回调整体迁入 ----
-    ctx.server.route((app, { dbManager, serverLog }) => {
+    ctx.server.route((app, { db, serverLog }) => {
       function getDB(name) {
         try {
-          return dbManager.get(name);
+          return db.get(name);
         } catch (error) {
           serverLog(`获取数据库[${name}]失败: ${error.message}`, "error");
           throw error;
@@ -119,6 +119,5 @@ module.exports = {
       nav: ["select"],
       order: 14,
     });
-    ctx.effect(() => () => ctx.modules.unregister("group-battle"));
   },
 };

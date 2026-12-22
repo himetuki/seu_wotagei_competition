@@ -24,10 +24,10 @@ module.exports = {
     ]);
 
     // ---- 路由注册（apply 同步窗口内；scope 生命周期 = 本插件 fiber） ----
-    ctx.server.route((app, { dbManager }) => {
+    ctx.server.route((app, { db }) => {
       app.get("/api/theme/active", (req, res) => {
         try {
-          const state = dbManager.get("theme-store").getState() || {};
+          const state = db.get("theme-store").getState() || {};
           res.json({ active: typeof state.active === "string" && state.active ? state.active : "default" });
         } catch (error) {
           console.error("[theme-manager] 读取主题失败:", error);
@@ -42,7 +42,7 @@ module.exports = {
           if (!THEME_ID_RE.test(id)) {
             return res.status(400).json({ error: "active 必须为小写字母开头的 kebab-case 主题 id" });
           }
-          dbManager.get("theme-store").setState({ active: id }).write();
+          db.get("theme-store").setState({ active: id }).write();
           console.log(`[theme-manager] 系统主题已切换: ${id}`);
           res.json({ active: id });
         } catch (error) {
@@ -62,8 +62,5 @@ module.exports = {
       nav: [],
       order: 3,
     });
-
-    // 插件卸载时同步注销页面元数据（管理页停用后 /api/modules 与 /m/theme-manager 同步消失）
-    ctx.effect(() => () => ctx.modules.unregister("theme-manager"));
   },
 };

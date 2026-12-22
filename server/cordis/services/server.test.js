@@ -1,35 +1,62 @@
 /**
- * server/cordis/services/server.js — ctx.server 单元测试（真实 cordis Context + y-router）
+ * server/cordis/services/server.js — ctx.server 单元测试（Service 版，真实 cordis + y-router）
  *
- * 覆盖：route(cb) 注册进 per-plugin scope（__enterScope 窗口期归位）；cb 注入形状
- * (app, { dbManager, serverLog, dataDir }) 与原 module-loader applyModuleRoutes（已移除）一致；
- * __exitScope → removeScope 物理移除（卸载插件后路由立即 404）；双插件 scope 隔离；
- * 重复 __exitScope 不误伤 root 层；经生产包装 wrapPlugin + fiber.dispose 的端到端
- * 生命周期（selfcheck A4 的 mock 分发快路径版）。
- * P6a 请求排空：drainScope 等在飞慢请求 / 排空期新请求 503 / resume 恢复；loader
- * 卸载顺序（reload = 排空先于 dispose，重挂完成恢复接客；disable 排空后 404）。
+ * 覆盖：
+ *   - ctx.server.app / log（空格拼接 + 级别透传）/ route 回调形状 (scope, { db, serverLog, dataDir })
+ *   - 路由归属：root 直接注册；包装插件（__bindScope）；未包装插件自动 scope；异步注册；
+ *     子插件继承父插件 scope；fiber.dispose → 路由物理移除（404）
+ *   - drainScope / resumeScope 排空语义
+ *   - 装配器 BackendSupervisor（经 assembleBackend 全链路）：
+ *     挂载/卸载、toggle 并发串行 + 排空先于 dispose、config 用 fiber.update 原生更新（保持 fiber uid）、
+ *     reload 逐出缓存、失败挂载不残留 503、PENDING inject 识别、动态服务 provider 唤醒依赖方
  */
+const fs = require("fs");
+const path = require("path");
 const { test, runTests, assert, dispatch } = require("../../test-lib");
 const { createApp } = require("../../http");
 const { createBackendRoot } = require("../kernel.cjs");
-const { wrapPlugin } = require("../loader");
+const { wrapPlugin, assembleBackend } = require("../loader");
+const { createDbManager } = require("../../database");
+const paths = require("../../paths.cjs");
+const utils = require("../../utils");
+
+const TMP_DIR = path.join(__dirname, "..", "..", "..", ".tmp");
+
+function workTmp(name) {
+  fs.mkdirSync(TMP_DIR, { recursive: true });
+  const p = path.join(TMP_DIR, name);
+  try { fs.unlinkSync(p); } catch (e) { /* ignore */ }
+  return p;
+}
+
+const fakeDatabase = {
+  databases: [],
+  openDatabase: async () => true,
+  materializeDefinition: () => {},
+};
 
 function makeRoot() {
   const app = createApp();
   const logs = [];
   const { ctx } = createBackendRoot({
     app,
-    dbManager: {}, // server 服务测试不触库
-    serverLog: (...a) => logs.push(a.map(String).join(" ")),
+    dbManager: createDbManager(),
+    database: fakeDatabase,
+    paths,
+    safe: utils,
+    joinPath: path.join,
+    serverLog: (msg, type) => logs.push(type ? `${msg}|${type}` : String(msg)),
   });
   return { app, ctx, logs };
 }
 
-test("ctx.server.app 即注入的 app；log() 汇入 serverLog（空格拼接）", () => {
+test("ctx.server.app 即注入的 app；log() 汇入 serverLog（空格拼接与级别透传）", () => {
   const { app, ctx, logs } = makeRoot();
   assert.strictEqual(ctx.server.app, app);
   ctx.server.log("a", 1, true);
-  assert.deepStrictEqual(logs, ["a 1 true"]);
+  ctx.server.log("warn-msg", "warn");
+  ctx.server.log("err-msg", "error");
+  assert.deepStrictEqual(logs, ["a 1 true", "warn-msg|warn", "err-msg|error"]);
 });
 
 test("route(cb) 非函数回调抛错", () => {
@@ -38,81 +65,138 @@ test("route(cb) 非函数回调抛错", () => {
   assert.throws(() => ctx.server.route("nope"), /回调/);
 });
 
-test("route(cb) 注入形状 (app, { dbManager, serverLog, dataDir }) 与原 applyModuleRoutes 一致", () => {
+test("route(cb) 注入形状 (scope, { db, serverLog, dataDir })；root 调用 scope 标为 root", () => {
   const { app, ctx } = makeRoot();
   let seenArgs = null;
   ctx.server.route((a, inject) => { seenArgs = { app: a, inject }; });
-  // 首参是 scope 注册面（与 Express app 同面：get/post/put/delete/all/use），模块
-  // routes.js 零改动迁移即依赖这一面；scope 外注册时 __scope 标为 "root"
   for (const k of ["get", "post", "put", "delete", "all", "use"]) {
     assert.strictEqual(typeof seenArgs.app[k], "function", k);
   }
   assert.strictEqual(seenArgs.app.__scope, "root");
-  assert.strictEqual(ctx.server.app, app); // 全局 app 仍经 ctx.server.app 暴露
-  assert.deepStrictEqual(Object.keys(seenArgs.inject).sort(), ["dataDir", "dbManager", "serverLog"]);
+  assert.strictEqual(ctx.server.app, app);
+  assert.deepStrictEqual(Object.keys(seenArgs.inject).sort(), ["dataDir", "db", "serverLog"]);
+  assert.strictEqual(typeof seenArgs.inject.db.get, "function");
+  assert.strictEqual(typeof seenArgs.inject.db.define, "function");
 });
 
-test("__enterScope 窗口内 route(cb) 的层归入该 scope 并可正常服务", () => {
+test("root 直接注册的 route：可服务且无 scope 清理（持久层）", () => {
   const { app, ctx } = makeRoot();
-  ctx.server.__enterScope("plugin:t");
   ctx.server.route((a) => {
-    a.get("/probe", (req, res) => res.json({ ok: 1 }));
+    a.get("/probe-root", (req, res) => res.json({ ok: 1 }));
   });
-  const { res } = dispatch(app, "GET", "/probe");
+  const { res } = dispatch(app, "GET", "/probe-root");
   assert.strictEqual(res.statusCode, 200);
   assert.strictEqual(res.body(), '{"ok":1}');
 });
 
-test("__exitScope 物理移除：该 scope 路由立即 404，其他 scope 不受影响", () => {
+test("包装插件：route 归入 plugin:<id> scope；fiber.dispose 后物理移除 404，他插件不受影响", async () => {
   const { app, ctx } = makeRoot();
-  ctx.server.__enterScope("plugin:p1");
-  ctx.server.route((a) => a.get("/p1", (req, res) => res.end("one")));
-  ctx.server.__enterScope("plugin:p2");
-  ctx.server.route((a) => a.get("/p2", (req, res) => res.end("two")));
-  ctx.server.__exitScope("plugin:p2");
-  assert.strictEqual(dispatch(app, "GET", "/p2").res.statusCode, 404);
-  assert.strictEqual(dispatch(app, "GET", "/p1").res.body(), "one");
-});
-
-test("__exitScope 后 currentScope 复位 root：后续 route() 不再归入已卸载 scope", () => {
-  const { app, ctx } = makeRoot();
-  ctx.server.__enterScope("plugin:p1");
-  ctx.server.__exitScope("plugin:p1");
-  let registered = false;
-  ctx.server.route((a) => {
-    registered = true;
-    a.get("/after-exit", (req, res) => res.end("alive"));
-  });
-  assert.ok(registered);
-  assert.strictEqual(dispatch(app, "GET", "/after-exit").res.body(), "alive");
-  // 再次 __exitScope("plugin:p1")（双 dispose 防御）不误伤 root 层
-  ctx.server.__exitScope("plugin:p1");
-  assert.strictEqual(dispatch(app, "GET", "/after-exit").res.body(), "alive");
-});
-
-test("经生产包装 wrapPlugin 挂载：fiber.dispose() 后 route 物理消失（端到端）", async () => {
-  const { app, ctx } = makeRoot();
-  let routeInstalled = false;
-  const probe = {
-    name: "__unit_probe",
+  const p1 = {
+    name: "p1",
     inject: ["server"],
     apply(c) {
       c.server.route((a) => {
-        routeInstalled = true;
-        a.get("/__unit_probe", (req, res) => res.json({ ok: 1 }));
+        c.effect(() => () => {}); // 无关 effect
+        a.get("/p1", (req, res) => res.end("one"));
       });
     },
   };
-  const fiber = await ctx.plugin(wrapPlugin(probe, "__unit_probe", ctx.server));
-  assert.ok(routeInstalled);
-  assert.strictEqual(dispatch(app, "GET", "/__unit_probe").res.statusCode, 200);
-  await fiber.dispose();
-  assert.strictEqual(dispatch(app, "GET", "/__unit_probe").res.statusCode, 404);
+  const p2 = {
+    name: "p2",
+    inject: ["server"],
+    apply(c) {
+      c.server.route((a) => a.get("/p2", (req, res) => res.end("two")));
+    },
+  };
+  const f1 = await ctx.plugin(wrapPlugin(p1, "p1"));
+  const f2 = await ctx.plugin(wrapPlugin(p2, "p2"));
+  assert.strictEqual(dispatch(app, "GET", "/p1").res.body(), "one");
+  assert.strictEqual(dispatch(app, "GET", "/p2").res.body(), "two");
+  await f1.dispose();
+  assert.strictEqual(dispatch(app, "GET", "/p1").res.statusCode, 404);
+  assert.strictEqual(dispatch(app, "GET", "/p2").res.body(), "two");
+  await f2.dispose();
+  assert.strictEqual(dispatch(app, "GET", "/p2").res.statusCode, 404);
 });
 
-// ---- P6a 请求排空（ctx.server + y-router 集成，loader 卸载顺序）----
+test("未包装插件：自动 scope，同样随 fiber.dispose 物理移除", async () => {
+  const { app, ctx } = makeRoot();
+  const fiber = await ctx.plugin({
+    name: "direct",
+    inject: ["server"],
+    apply(c) {
+      let scopeSeen = null;
+      c.server.route((a) => {
+        scopeSeen = a.__scope;
+        a.get("/direct", (req, res) => res.end("direct"));
+      });
+      assert.ok(/^plugin:auto:\d+$/.test(scopeSeen), `scope=${scopeSeen}`);
+    },
+  });
+  assert.strictEqual(dispatch(app, "GET", "/direct").res.statusCode, 200);
+  await fiber.dispose();
+  assert.strictEqual(dispatch(app, "GET", "/direct").res.statusCode, 404);
+});
 
-test("P6a：drainScope 等在飞慢请求；排空期新请求 503；resume 后恢复 200", async () => {
+test("异步注册路由：仍归属发起调用的插件 fiber，dispose 时一并移除", async () => {
+  const { app, ctx } = makeRoot();
+  let registered = false;
+  const fiber = await ctx.plugin(wrapPlugin({
+    name: "late",
+    inject: ["server"],
+    apply(c) {
+      setTimeout(() => {
+        c.server.route((a) => a.get("/late", (req, res) => res.end("late")));
+        registered = true;
+      }, 10);
+    },
+  }, "late"));
+  await new Promise((r) => setTimeout(r, 30));
+  assert.strictEqual(registered, true);
+  assert.strictEqual(dispatch(app, "GET", "/late").res.statusCode, 200);
+  await fiber.dispose();
+  assert.strictEqual(dispatch(app, "GET", "/late").res.statusCode, 404);
+});
+
+test("子插件继承父插件 scope：父 dispose 一并移除子路由；子 dispose 不影响父路由", async () => {
+  const { app, ctx } = makeRoot();
+  let childFiber = null;
+  const parent = await ctx.plugin(wrapPlugin({
+    name: "parent",
+    inject: ["server"],
+    apply(c) {
+      c.server.route((a) => a.get("/parent", (req, res) => res.end("parent")));
+      childFiber = c.plugin({
+        name: "child",
+        inject: ["server"],
+        apply(cc) {
+          cc.server.route((a) => a.get("/child", (req, res) => res.end("child")));
+        },
+      });
+    },
+  }, "parent"));
+  await new Promise((r) => setTimeout(r, 10));
+  assert.strictEqual(dispatch(app, "GET", "/child").res.statusCode, 200);
+  await childFiber.dispose();
+  assert.strictEqual(dispatch(app, "GET", "/child").res.statusCode, 404);
+  assert.strictEqual(dispatch(app, "GET", "/parent").res.statusCode, 200);
+  await parent.dispose();
+  assert.strictEqual(dispatch(app, "GET", "/parent").res.statusCode, 404);
+});
+
+test("已卸载上下文再 route：抛错，不注册脏层", async () => {
+  const { app, ctx } = makeRoot();
+  let saved = null;
+  const fiber = await ctx.plugin(wrapPlugin({
+    name: "late-ctx", inject: ["server"],
+    apply(c) { saved = c; },
+  }, "late-ctx"));
+  await fiber.dispose();
+  assert.throws(() => saved.server.route((a) => a.get("/after", (req, res) => res.end("x"))), /卸载|inactive/i);
+  assert.strictEqual(dispatch(app, "GET", "/after").res.statusCode, 404);
+});
+
+test("drainScope 等在飞慢请求；排空期新请求 503；resume 后恢复 200", async () => {
   const { app, ctx } = makeRoot();
   let finish;
   const probe = {
@@ -124,10 +208,10 @@ test("P6a：drainScope 等在飞慢请求；排空期新请求 503；resume 后�
       });
     },
   };
-  await ctx.plugin(wrapPlugin(probe, "__drain_probe", ctx.server));
+  await ctx.plugin(wrapPlugin(probe, "__drain_probe"));
   const slow = dispatch(app, "GET", "/__slow"); // handler 已执行、响应挂起
   let settled = null;
-  const drainP = app.__router.drainScope("plugin:__drain_probe").then((v) => { settled = v; });
+  const drainP = ctx.server.drainScope("plugin:__drain_probe").then((v) => { settled = v; });
   await new Promise(setImmediate);
   assert.strictEqual(settled, null); // 在飞未归零 → 等待
   const blocked = dispatch(app, "GET", "/__slow");
@@ -136,157 +220,249 @@ test("P6a：drainScope 等在飞慢请求；排空期新请求 503；resume 后�
   finish();
   await drainP;
   assert.strictEqual(settled.forced, false);
-  assert.strictEqual(slow.res.statusCode, 200); // 在飞请求正常完成
-  app.__router.resumeScope("plugin:__drain_probe");
+  assert.strictEqual(slow.res.statusCode, 200);
+  ctx.server.resumeScope("plugin:__drain_probe");
   assert.strictEqual(dispatch(app, "GET", "/__slow").res.statusCode, 200);
 });
 
-test("loader：reload 排空先于 dispose（在飞未归零不卸载），重挂完成恢复接客；disable 后 404", async () => {
-  const fs = require("fs");
-  const os = require("os");
-  const path = require("path");
-  const paths = require("../../paths.cjs");
-  const loader = require("../loader");
-  const probeDir = path.join(paths.modulesDir(), "__cordis_loader_probe");
-  const manifestPath = path.join(os.tmpdir(), "plugins.loader-drain-test.json");
-  // 探针插件：30ms 慢 handler + 挂载代数（globalThis 跨 require.cache 逐出存活）
-  const probeSrc = [
-    "const g = globalThis;",
-    "module.exports = {",
-    '  name: "__cordis_loader_probe",',
-    '  inject: ["server"],',
-    "  apply(ctx) {",
-    "    g.__loaderProbeGen = (g.__loaderProbeGen || 0) + 1;",
-    "    const gen = g.__loaderProbeGen;",
-    "    ctx.server.route((app) => {",
-    '      app.get("/__loader_probe", (req, res) => {',
-    "        setTimeout(() => res.json({ gen }), 30);",
-    "      });",
-    "    });",
-    "    ctx.effect(() => () => { g.__loaderProbeDisposals = (g.__loaderProbeDisposals || 0) + 1; });",
-    "  },",
-    "};",
-  ].join("\n");
-  fs.mkdirSync(probeDir, { recursive: true });
-  fs.writeFileSync(path.join(probeDir, "plugin.js"), probeSrc);
+// ---------- 装配器 BackendSupervisor 全链路（临时探针插件 + 临时清单） ----------
+
+function writeProbeModule(dirName, source) {
+  const dir = path.join(paths.modulesDir(), dirName);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "plugin.js"), source, "utf8");
+  return dir;
+}
+
+const slowProbeSrc = (extra = "") => [
+  "const g = globalThis;",
+  "module.exports = {",
+  '  name: "unit-probe",',
+  '  inject: ["server"],',
+  "  apply(ctx, config) {",
+  "    g.__unitApplies = (g.__unitApplies || 0) + 1;",
+  "    g.__unitUids = g.__unitUids || [];",
+  "    g.__unitUids.push(ctx.fiber.uid);",
+  "    const v = config && config.v !== undefined ? config.v : 0;",
+  "    ctx.effect(() => () => { g.__unitDisposals = (g.__unitDisposals || 0) + 1; });",
+  "    ctx.server.route((app) => {",
+  '      app.get("/unit-probe", (req, res) => {',
+  "        setTimeout(() => res.json({ gen: g.__unitApplies, v }), 30);",
+  "      });",
+  "      app.get('/__unit_cfg', (req, res) => res.json({ v }));",
+  "    });",
+  extra,
+  "  },",
+  "};",
+].join("\n");
+
+async function assembleTemp(plugins, files = []) {
+  const manifestPath = workTmp(`plugins.unit-${Date.now()}-${Math.random().toString(36).slice(2)}.json`);
   fs.writeFileSync(manifestPath, JSON.stringify({
     provider: { server: "y-router", db: "sqlite" },
-    plugins: [],
+    plugins,
   }));
+  const created = [];
+  for (const [name, src] of files) created.push(writeProbeModule(name, src));
+  const app = createApp();
+  const result = await assembleBackend({
+    app,
+    pluginsPath: manifestPath,
+    serverLog: () => {},
+    database: fakeDatabase,
+  });
+  return { app, result, manifestPath, created };
+}
+
+function cleanupTemp(ctx) {
+  for (const d of (ctx && ctx.created) || []) {
+    try { fs.rmSync(d, { recursive: true, force: true }); } catch (e) { /* ignore */ }
+  }
+  try { fs.unlinkSync(ctx.manifestPath); } catch (e) { /* ignore */ }
+}
+
+test("assembleBackend：挂载探针、assembly 服务可用、模块页面/清单写读正常", async () => {
   const g = globalThis;
-  g.__loaderProbeGen = 0;
-  g.__loaderProbeDisposals = 0;
+  g.__unitApplies = 0; g.__unitUids = []; g.__unitDisposals = 0;
+  const t = await assembleTemp(
+    [{ target: "modules/unit-probe", enabled: true, config: { v: 7 } }],
+    [["unit-probe", slowProbeSrc()]]
+  );
   try {
-    const app = createApp();
-    await loader.assembleBackend({
-      app,
-      dbManager: {}, // 不触库（与 makeRoot 同款空 manager）
-      serverLog: () => {},
-      pluginsPath: manifestPath, // 装配写盘/清单读取均改道 tmp
-    });
-    await loader.mountPlugin("__cordis_loader_probe", null, { evict: true });
-    const slow = dispatch(app, "GET", "/__loader_probe"); // 慢请求进入 handler（挂起）
-    const reloadP = loader.mountPlugin("__cordis_loader_probe", null, { evict: true }); // K2 → 排空 → 卸旧 → 重挂
-    await new Promise((r) => setTimeout(r, 5));
-    assert.strictEqual(g.__loaderProbeDisposals, 0); // 排空先于 dispose：在飞未归零不卸载
-    assert.strictEqual(dispatch(app, "GET", "/__loader_probe").res.statusCode, 503); // 排空期拒新
-    await reloadP;
-    assert.strictEqual(g.__loaderProbeDisposals, 1); // 排空完成后旧 fiber 恰卸载一次
-    assert.strictEqual(slow.res.statusCode, 200); // 在飞慢请求跨 reload 存活
-    assert.strictEqual(JSON.parse(slow.res.body()).gen, 1); // 由旧 handler 应答
-    const fresh = dispatch(app, "GET", "/__loader_probe");
-    await new Promise((r) => setTimeout(r, 45)); // 新 handler 同为 30ms 慢响应
-    assert.strictEqual(fresh.res.statusCode, 200); // 重挂完成恢复接客（非 503 非 404）
-    assert.strictEqual(JSON.parse(fresh.res.body()).gen, 2); // 新 handler 生效
-    await loader.unmountPlugin("__cordis_loader_probe", { drain: "clear" });
-    assert.strictEqual(dispatch(app, "GET", "/__loader_probe").res.statusCode, 404); // disable 语义
+    assert.strictEqual(t.result.errors.length, 0, t.result.errors.map((e) => e.message).join(";"));
+    assert.strictEqual(t.result.migrated.join(","), "unit-probe");
+    assert.strictEqual(t.result.legacy.length, 0);
+    assert.ok(t.result.ctx.assembly && typeof t.result.ctx.assembly.status === "function");
+    assert.strictEqual(g.__unitApplies, 1);
+    const r = dispatch(t.app, "GET", "/__unit_cfg");
+    assert.strictEqual(r.res.statusCode, 200);
+    assert.deepStrictEqual(JSON.parse(r.res.body()), { v: 7 });
+    const status = t.result.ctx.assembly.status();
+    assert.strictEqual(status.backend[0].mounted, true);
+    assert.strictEqual(status.backend[0].kind, "plugin");
   } finally {
-    fs.rmSync(probeDir, { recursive: true, force: true });
-    fs.rmSync(manifestPath, { force: true });
-    delete g.__loaderProbeGen;
-    delete g.__loaderProbeDisposals;
+    cleanupTemp(t); delete g.__unitApplies; delete g.__unitUids; delete g.__unitDisposals;
   }
 });
 
-
-// ---- P6b 终审 [P2]：assembly per-id 串行 + mountPlugin keep 标记堵漏 ----
-
-test('assembly：并发 toggle 交错（off 排空期间 on 提交）→ 串行执行，终态一致', async () => {
-  const fs = require('fs');
-  const os = require('os');
-  const path = require('path');
-  const paths = require('../../paths.cjs');
-  const loader = require('../loader');
-  const probeDir = path.join(paths.modulesDir(), '__cordis_probe_async');
-  const manifestPath = path.join(os.tmpdir(), 'plugins.async-test.json');
-  const probeSrc = [
-    'const g = globalThis;',
-    'module.exports = {',
-    '  name: "__cordis_probe_async",',
-    '  inject: ["server"],',
-    '  apply(ctx) {',
-    '    ctx.server.route((app) => {',
-    '      app.get("/__probe_async", (req, res) => {',
-    '        setTimeout(() => res.json({ ok: 1 }), 30);',
-    '      });',
-    '    });',
-    '    ctx.effect(() => () => { g.__asyncProbeDisposals = (g.__asyncProbeDisposals || 0) + 1; });',
-    '  },',
-    '};',
-  ].join('\n');
-  fs.mkdirSync(probeDir, { recursive: true });
-  fs.writeFileSync(path.join(probeDir, 'plugin.js'), probeSrc);
-  fs.writeFileSync(manifestPath, JSON.stringify({
-    provider: { server: 'y-router', db: 'sqlite' },
-    plugins: [{ target: 'modules/__cordis_probe_async' }],
-  }));
+test("assembleBackend：config 热更新走 cordis fiber.update（保持 fiber uid、效果重放、路由仍可用）", async () => {
   const g = globalThis;
-  g.__asyncProbeDisposals = 0;
-  const ID = '__cordis_probe_async';
+  g.__unitApplies = 0; g.__unitUids = []; g.__unitDisposals = 0;
+  const t = await assembleTemp(
+    [{ target: "modules/unit-probe", enabled: true, config: { v: 1 } }],
+    [["unit-probe", slowProbeSrc()]]
+  );
   try {
-    const app = createApp();
-    const { ctx } = await loader.assembleBackend({
-      app,
-      dbManager: {},
-      serverLog: () => {},
-      pluginsPath: manifestPath,
-    });
-    const assembly = ctx.assembly;
-    await loader.mountPlugin(ID, null, { evict: true });
-    g.__asyncProbeDisposals = 0; // 基线重置：扣除 boot/explicit 挂载产生的旧 dispose
-
-    // 在飞慢请求挂起 → off（drain 等待）与 on 几乎同时提交
-    dispatch(app, 'GET', '/__probe_async');
-    const pOff = assembly.toggle(ID, false);
-    const pOn = assembly.toggle(ID, true);
-    await new Promise((r) => setTimeout(r, 5));
-    // 串行断言：on 不得在 off 完成前开始挂载（此刻仍在飞、未 dispose）
-    assert.strictEqual(g.__asyncProbeDisposals, 0, 'off 侧 drain 期间不得提前 dispose');
-
-    const rOff = await pOff;
-    const rOn = await pOn;
-    assert.strictEqual(rOff.ok, true);
-    assert.strictEqual(rOn.ok, true);
-
-    // 终态一致性：on 最后执行 → 路由在（fresh 200 而非被 off 侧 removeScope 误删成 404）、
-    // fiber 挂载、清单 enabled
-    await new Promise((r) => setTimeout(r, 45));
-    const fresh = dispatch(app, 'GET', '/__probe_async');
-    assert.strictEqual(fresh.res.statusCode, 200, '终态路由必须可服务（串行化前会被误删为 404）');
-    const snap = assembly.status().backend.find((b) => b.id === ID);
-    assert.strictEqual(snap.mounted, true);
-    assert.strictEqual(snap.enabled, true);
-
-    // 堵漏断言：重挂失败（plugin.js 缺失）→ keep 标记在 finally 清除 → 404 而非永久 503
-    fs.rmSync(path.join(probeDir, 'plugin.js'));
-    let failed = false;
-    try { await loader.mountPlugin(ID, null, { evict: true }); } catch (e) { failed = true; }
-    assert.strictEqual(failed, true, '缺失插件应 mount 失败');
-    assert.strictEqual(dispatch(app, 'GET', '/__probe_async').res.statusCode, 404, '失败后标记已清（404），不得 503');
+    const id = "unit-probe";
+    const r1 = await t.result.ctx.assembly.setConfig(id, { v: 2 });
+    assert.strictEqual(r1.ok, true);
+    assert.strictEqual(g.__unitApplies, 2, "fiber.update 应以新 config 重新 apply 一次");
+    assert.strictEqual(g.__unitUids[0], g.__unitUids[1], "fiber.update 保持 fiber 身份（uid 不变）");
+    assert.strictEqual(g.__unitDisposals, 1, "旧效果被回收");
+    const r = dispatch(t.app, "GET", "/__unit_cfg");
+    assert.deepStrictEqual(JSON.parse(r.res.body()), { v: 2 });
+    const status = t.result.ctx.assembly.status().backend[0];
+    assert.strictEqual(status.mounted, true);
+    assert.deepStrictEqual(status.config, { v: 2 });
+    // 还原
+    await t.result.ctx.assembly.setConfig(id, { v: 1 });
+    assert.deepStrictEqual(JSON.parse(dispatch(t.app, "GET", "/__unit_cfg").res.body()), { v: 1 });
   } finally {
-    fs.rmSync(probeDir, { recursive: true, force: true });
-    fs.rmSync(manifestPath, { force: true });
-    delete g.__asyncProbeDisposals;
+    cleanupTemp(t); delete g.__unitApplies; delete g.__unitUids; delete g.__unitDisposals;
+  }
+});
+
+test("assembleBackend：reload 逐出缓存重建 fiber；toggle 禁用 404 / 启用还原；投影序不变", async () => {
+  const g = globalThis;
+  g.__unitApplies = 0; g.__unitUids = []; g.__unitDisposals = 0;
+  const t = await assembleTemp(
+    [{ target: "modules/unit-probe", enabled: true }],
+    [["unit-probe", slowProbeSrc()]]
+  );
+  try {
+    const ctx = t.result.ctx;
+    const id = "unit-probe";
+    const rl = await ctx.assembly.reload(id);
+    assert.strictEqual(rl.ok, true, JSON.stringify(rl));
+    assert.strictEqual(g.__unitApplies, 2);
+    assert.notStrictEqual(g.__unitUids[0], g.__unitUids[1], "reload = 新 fiber");
+
+    const off = await ctx.assembly.toggle(id, false);
+    assert.strictEqual(off.ok, true, JSON.stringify(off));
+    assert.strictEqual(dispatch(t.app, "GET", "/__unit_cfg").res.statusCode, 404);
+    assert.strictEqual(ctx.assembly.status().backend[0].mounted, false);
+
+    const on = await ctx.assembly.toggle(id, true);
+    assert.strictEqual(on.ok, true, JSON.stringify(on));
+    assert.strictEqual(dispatch(t.app, "GET", "/__unit_cfg").res.statusCode, 200);
+    assert.strictEqual(ctx.assembly.status().backend[0].mounted, true);
+  } finally {
+    cleanupTemp(t); delete g.__unitApplies; delete g.__unitUids; delete g.__unitDisposals;
+  }
+});
+
+test("toggle 并发串行：off 排空期间 on 提交 → 串行执行，终态路由在且仅一个挂载", async () => {
+  const g = globalThis;
+  g.__unitApplies = 0; g.__unitUids = []; g.__unitDisposals = 0;
+  const t = await assembleTemp(
+    [{ target: "modules/unit-probe", enabled: true }],
+    [["unit-probe", slowProbeSrc()]]
+  );
+  try {
+    const ctx = t.result.ctx;
+    const id = "unit-probe";
+    g.__unitDisposals = 0;
+    const slow = dispatch(t.app, "GET", "/unit-probe"); // 30ms 慢请求挂起
+    const pOff = ctx.assembly.toggle(id, false);
+    const pOn = ctx.assembly.toggle(id, true);
+    await new Promise((r) => setTimeout(r, 5));
+    assert.strictEqual(g.__unitDisposals, 0, "off 侧 drain 期间不得提前 dispose");
+    const [rOff, rOn] = await Promise.all([pOff, pOn]);
+    assert.strictEqual(rOff.ok, true, JSON.stringify(rOff));
+    assert.strictEqual(rOn.ok, true, JSON.stringify(rOn));
+    await new Promise((r) => setTimeout(r, 50)); // 新 handler 30ms
+    assert.strictEqual(slow.res.statusCode, 200);
+    const fresh = dispatch(t.app, "GET", "/unit-probe");
+    await new Promise((r) => setTimeout(r, 50));
+    assert.strictEqual(fresh.res.statusCode, 200, "终态路由必须可服务");
+    assert.strictEqual(ctx.assembly.status().backend[0].mounted, true);
+    assert.strictEqual(ctx.assembly.status().backend[0].enabled, true);
+  } finally {
+    cleanupTemp(t); delete g.__unitApplies; delete g.__unitUids; delete g.__unitDisposals;
+  }
+});
+
+test("挂载失败清理：plugin.js 缺失 → reload 报错；scope 不残留永久 503（恢复 404）", async () => {
+  const g = globalThis;
+  g.__unitApplies = 0; g.__unitUids = []; g.__unitDisposals = 0;
+  const t = await assembleTemp(
+    [{ target: "modules/unit-probe", enabled: true }],
+    [["unit-probe", slowProbeSrc()]]
+  );
+  try {
+    const ctx = t.result.ctx;
+    const id = "unit-probe";
+    const dir = path.join(paths.modulesDir(), id);
+    fs.rmSync(path.join(dir, "plugin.js"));
+    await ctx.assembly.mountPlugin(id, null, { evict: true }).then(
+      () => { throw new Error("应当失败"); },
+      (e) => { assert.ok(/无 plugin\.js/.test(e.message), e.message); }
+    );
+    assert.strictEqual(dispatch(t.app, "GET", "/__unit_cfg").res.statusCode, 404);
+    assert.strictEqual(ctx.assembly.status().backend[0].mounted, false);
+  } finally {
+    cleanupTemp(t); delete g.__unitApplies; delete g.__unitUids; delete g.__unitDisposals;
+  }
+});
+
+test("inject 原生等待：boot 装配中依赖方先挂（PENDING）→ 后挂 provider 提供 ctx.provide 服务唤醒；无人提供则报错清理", async () => {
+  const g = globalThis;
+  g.__unitDynApplied = 0;
+  const depSrc = [
+    "const g = globalThis;",
+    "module.exports = { name: 'unit-probe-dep', inject: ['__unit_dyn_svc', 'server'], apply(ctx) {",
+    "  g.__unitDynApplied = (g.__unitDynApplied || 0) + 1;",
+    "  ctx.server.route((app) => app.get('/__unit_dyn', (req, res) => res.json({ ok: 1 })));",
+    "} };",
+  ].join("\n");
+  const provSrc = [
+    "module.exports = { name: 'unit-probe-prov', apply(ctx) { ctx.provide('__unit_dyn_svc', { ok: 1 }); } };",
+  ].join("\n");
+  const t = await assembleTemp(
+    [
+      { target: "modules/unit-probe-dep", enabled: true },
+      { target: "modules/unit-probe-prov", enabled: true },
+    ],
+    [["unit-probe-dep", depSrc], ["unit-probe-prov", provSrc]]
+  );
+  try {
+    assert.strictEqual(t.result.errors.length, 0, t.result.errors.map((e) => e.message).join(";"));
+    await new Promise((r) => setTimeout(r, 10));
+    assert.strictEqual(g.__unitDynApplied, 1, "依赖方应先 PENDING、provider 挂载后自动唤醒 apply");
+    assert.strictEqual(dispatch(t.app, "GET", "/__unit_dyn").res.statusCode, 200);
+  } finally {
+    cleanupTemp(t); delete g.__unitDynApplied;
+  }
+
+  // 无人提供：boot 收尾发现仍 PENDING → 记错、不挂载、不残留
+  const g2 = globalThis;
+  g2.__unitOrphanApplied = 0;
+  const orphanSrc = [
+    "const g = globalThis;",
+    "module.exports = { name: 'unit-probe-orphan', inject: ['__unit_missing_svc'], apply() { g.__unitOrphanApplied += 1; } };",
+  ].join("\n");
+  const t2 = await assembleTemp(
+    [{ target: "modules/unit-probe-orphan", enabled: true }],
+    [["unit-probe-orphan", orphanSrc]]
+  );
+  try {
+    assert.strictEqual(t2.result.errors.length, 1);
+    assert.ok(/inject 引用未提供的服务/.test(t2.result.errors[0].message), t2.result.errors[0].message);
+    assert.strictEqual(t2.result.ctx.assembly.status().backend[0].mounted, false);
+    assert.strictEqual(t2.result.ctx.assembly.status().backend[0].error !== null, true);
+    assert.strictEqual(g2.__unitOrphanApplied, 0);
+  } finally {
+    cleanupTemp(t2); delete g2.__unitOrphanApplied;
   }
 });
 

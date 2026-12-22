@@ -1,11 +1,17 @@
 /**
  * 数据库管理模块（SQLite / sql.js 引擎版）
  *
- * 由 lowdb + FileSync 迁移到 sqlite-store 的 createEngine / makeLowdbCompat。
- * 保留对外契约，并对路由/模块暴露 lowdb v1 兼容对象，零改动上层调用。
+ * 负责底层引擎创建、文档物化（INSERT OR IGNORE + lowdb v1 兼容对象）与一次性 JSON→SQLite 迁移；
+ * 上层的定义注册表/生命周期由 cordis 内置服务 ctx.db（server/cordis/services/db.js）持有，
+ * 本模块不再维护全局 moduleDatabases 数组。
+ *
+ * 导出：
+ *   dbManager                 进程内默认管理器（server.js 注入 ctx.db 并用于 --test）
+ *   databases                 内置库定义（10 个）
+ *   openDatabase(manager,defs) 创建引擎 + 物化全部定义 + 一次性迁移（由 ctx.db.initialize 调用）
+ *   materializeDefinition(manager, def) 单库物化（热登记/引擎就绪后 define 调用）
  */
 const fs = require("fs");
-const path = require("path");
 const {
   dataDir,
   sqliteFile,
@@ -14,7 +20,7 @@ const {
 } = require("./utils");
 const { createEngine, makeLowdbCompat } = require("./sqlite-store");
 
-// 要初始化的数据库定义（内置 + 后续模块注册合并）
+// 内置数据库定义（模块自定义定义由插件经 ctx.db.define 登记）
 const databases = [
   { name: "winners", defaultValue: {} },
   {
@@ -54,8 +60,6 @@ const databases = [
   { name: "musics_list_ex", defaultValue: [] },
   {
     // F2：数组形态（元素字段 = 设置页奖项编辑器与 ranking 消费的 rank/name/description）。
-    // 旧默认值为对象形态 { 1: "冠军奖品", ... }，消费方（setting 页 / ranking 页）均按
-    // 数组消费（awards.find / Array.isArray 收敛），新库/重建库默认值与消费形态对齐；
     // 存量旧对象档由 /api/award 出口收敛（modules/setting/plugin.js）
     name: "award",
     defaultValue: [
@@ -66,71 +70,68 @@ const databases = [
   },
 ];
 
-// 模块动态注册的数据库（由 server.js 桥接 module-loader 的结果）
-const moduleDatabases = [];
+/** 创建一个数据库管理器（底层为单个 sqlite 引擎；引擎由 openDatabase 注入） */
+function createDbManager() {
+  return {
+    dbs: {},
+    engine: null, // 初始化后指向 createEngine 返回的引擎
+
+    /** 透传底层的任意 SQL（SELECT 系列返回对象数组，其余返回 { changes }） */
+    sql(query, params = []) {
+      if (!this.engine) {
+        throw new Error("数据库引擎尚未初始化");
+      }
+      return this.engine.sql(query, params);
+    },
+
+    /** 初始化指定名称的数据库。已存在直接返回；否则创建含默认值的文档 */
+    init(dbName, defaultValue = {}) {
+      if (!this.dbs[dbName]) {
+        this.dbs[dbName] = makeLowdbCompat(
+          this.engine,
+          dbName,
+          defaultValue || {}
+        );
+      }
+      return this.dbs[dbName];
+    },
+
+    /** 获取指定数据库实例（无则自动创建，默认 {}） */
+    get(dbName) {
+      if (!this.dbs[dbName]) {
+        return this.init(dbName);
+      }
+      return this.dbs[dbName];
+    },
+
+    /** 检查数据库是否已在本进程初始化 */
+    exists(dbName) {
+      return !!this.dbs[dbName];
+    },
+  };
+}
+
+const dbManager = createDbManager();
 
 /**
- * 注册模块声明的数据库定义（各模块 server/db.js 导出的数组）
- * 与内置 databases 去重合并：同名模块定义覆盖内置条目（见 getAllDatabaseDefs）
+ * 物化单个库定义：docs 行不存在则写默认值，并建立/复用 lowdb 兼容对象。
+ * 引擎未就绪时安全跳过（由 openDatabase 在引擎创建后统一物化）。
  */
-function registerModuleDatabases(list) {
-  if (!Array.isArray(list)) return;
-  moduleDatabases.push(...list);
+function materializeDefinition(manager, def) {
+  if (!manager || !manager.engine || !def || !def.name) return;
+  const defaultValue = def.defaultValue === undefined ? {} : def.defaultValue;
+  manager.engine.sql(
+    "INSERT OR IGNORE INTO docs (name, doc) VALUES (?, ?)",
+    [def.name, JSON.stringify(defaultValue)]
+  );
+  manager.init(def.name, defaultValue);
 }
-
-// 内置 + 模块 合并后的完整数据库定义
-function getAllDatabaseDefs() {
-  const map = new Map();
-  databases.forEach((d) => map.set(d.name, d));
-  // 同名时后写入的模块定义覆盖内置条目（F2：原注释与实现相反，改注释不动逻辑）
-  moduleDatabases.forEach((d) => map.set(d.name, d));
-  return [...map.values()];
-}
-
-// 创建一个数据库管理器，底层为单个 sqlite 引擎
-const dbManager = {
-  dbs: {},
-  engine: null, // 初始化后指向 createEngine 返回的引擎
-
-  /** 透传底层的任意 SQL（SELECT 系列返回对象数组，其余返回 { changes }） */
-  sql(query, params = []) {
-    if (!this.engine) {
-      throw new Error("数据库引擎尚未初始化");
-    }
-    return this.engine.sql(query, params);
-  },
-
-  /** 初始化指定名称的数据库。已存在直接返回；否则创建含默认值的文档 */
-  init(dbName, defaultValue = {}) {
-    if (!this.dbs[dbName]) {
-      this.dbs[dbName] = makeLowdbCompat(
-        this.engine,
-        dbName,
-        defaultValue || {}
-      );
-    }
-    return this.dbs[dbName];
-  },
-
-  /** 获取指定数据库实例（无则自动创建，默认 {}） */
-  get(dbName) {
-    if (!this.dbs[dbName]) {
-      return this.init(dbName);
-    }
-    return this.dbs[dbName];
-  },
-
-  /** 检查数据库是否已在本进程初始化 */
-  exists(dbName) {
-    return !!this.dbs[dbName];
-  },
-};
 
 /**
  * 一次性数据迁移：把 db 管理的 resource/json/<name>.json 导入 SQLite 并删除文件。
  * 仅在首次切换（__meta__.dataSource !== "v2"）时执行，迁移后以 meta 标记防止重复。
  */
-function migrateFromJson(defs) {
+function migrateFromJson(manager, defs) {
   let migrated = 0;
   let deleted = 0;
 
@@ -150,8 +151,8 @@ function migrateFromJson(defs) {
     }
 
     // 写入引擎（saveDoc 自带 persist），并重建内存兼容对象
-    dbManager.engine.saveDoc(d.name, content);
-    dbManager.dbs[d.name] = makeLowdbCompat(dbManager.engine, d.name, content);
+    manager.engine.saveDoc(d.name, content);
+    manager.dbs[d.name] = makeLowdbCompat(manager.engine, d.name, content);
     fs.unlinkSync(jp);
     migrated += 1;
     deleted += 1;
@@ -163,39 +164,26 @@ function migrateFromJson(defs) {
   );
 }
 
-// 初始化所有数据库
-async function initializeAllDatabases() {
+/**
+ * 打开数据库：创建 SQLite 引擎 → 物化全部定义 → 首次 JSON 迁移。
+ * 幂等性由调用方（ctx.db.initialize）保证；重复调用会重建引擎，请勿直接重复调用。
+ */
+async function openDatabase(manager, defs) {
   try {
-    // 确保数据目录存在
     if (!fs.existsSync(dataDir)) {
       serverLog(`创建数据目录: ${dataDir}`);
       fs.mkdirSync(dataDir, { recursive: true });
     }
 
-    // 创建 SQLite 引擎
-    dbManager.engine = await createEngine(sqliteFile);
+    manager.engine = await createEngine(sqliteFile);
     serverLog(`SQLite 引擎已创建: ${sqliteFile}`);
 
-    const defs = getAllDatabaseDefs();
+    for (const def of defs) materializeDefinition(manager, def);
 
-    // 为每个 db 若 docs 行不存在则写入默认值
-    for (const db of defs) {
-      dbManager.engine.sql(
-        "INSERT OR IGNORE INTO docs (name, doc) VALUES (?, ?)",
-        [db.name, JSON.stringify(db.defaultValue)]
-      );
-      dbManager.dbs[db.name] = makeLowdbCompat(
-        dbManager.engine,
-        db.name,
-        db.defaultValue
-      );
-    }
-
-    // 一次性数据迁移（首次切换时导入既有 json 并删除）
-    if (dbManager.engine.getMeta("dataSource") !== "v2") {
-      migrateFromJson(defs);
-      dbManager.engine.setMeta("dataSource", "v2");
-      dbManager.engine.persist(); // setMeta 不自动落盘，必须显式 persist
+    if (manager.engine.getMeta("dataSource") !== "v2") {
+      migrateFromJson(manager, defs);
+      manager.engine.setMeta("dataSource", "v2");
+      manager.engine.persist(); // setMeta 不自动落盘，必须显式 persist
     } else {
       serverLog("已迁移过（dataSource=v2），跳过 JSON 迁移");
     }
@@ -208,17 +196,17 @@ async function initializeAllDatabases() {
   }
 }
 
-// 如果直接运行此脚本，则执行初始化
+// 如果直接运行此脚本，则执行初始化（仅内置库）
 if (require.main === module) {
-  initializeAllDatabases().then(() => {
+  openDatabase(dbManager, databases).then(() => {
     console.log("SQLite 初始化完成");
   });
 }
 
 module.exports = {
   dbManager,
-  initializeAllDatabases,
   databases,
-  registerModuleDatabases,
-  getAllDatabaseDefs,
+  createDbManager,
+  materializeDefinition,
+  openDatabase,
 };

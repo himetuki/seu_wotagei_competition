@@ -11,15 +11,20 @@
  *   1. moduleId 从 location.pathname 解析（/m/<id>/…）
  *   2. fetch /web/front.json → parseManifest（失败按空清单装配，页面渲染占位）
  *   3. pluginsForPage 过滤 enabled !== false 且 target/pages 命中当前页的条目
- *   4. new Context() → provide ui/api/state → 顺序 await 挂载各插件（dynamic import）
+ *   4. new Context() → 安装 ui/api/state 三个 Cordis Service → 顺序 await 挂载各插件
  *      （cordis d.ts 的 Plugin = Function|Constructor|Object，无 Promise 形态，
  *        故先 await import 再把 default 导出交给 ctx.plugin，非一步式写法）
+ *      未知 inject：Cordis 原生等待 → fiber PENDING（state === 0）；记入 errors 并 dispose
+ *      该 fiber（不让它留在已装配集合里），继续后续条目。
  *   5. 全部完成后 ctx.emit("kernel:ready", { moduleId }) → ctx.ui.render(moduleId, meta, container)
+ *
+ * 返回 { ctx, errors, dispose }：dispose() 先卸载当前渲染（ctx.ui.dispose），再逆序 await
+ * 释放已挂插件 fiber（幂等，重复调用安全）。
  *
  * 与后端 create-root.cjs 同款约束：本文件与 services 只允许 import "cordis"
  * （纯 JS 依赖）+ 本目录模块 —— 浏览器 bundle 不得混入任何服务端代码。
  */
-import { Context } from "cordis";
+import { Context, FiberState } from "cordis";
 import { installUi } from "./ui.mjs";
 import { installApi } from "./api.mjs";
 import { installState } from "./state.mjs";
@@ -30,7 +35,6 @@ import {
   pluginsForPage,
   primaryEntry,
   targetId,
-  unknownInjects,
 } from "./loader.mjs";
 
 /** 创建前端根 Context 并装上三个内置服务（对应后端 createBackendRoot） */
@@ -59,6 +63,8 @@ export async function assemblePage({
 } = {}) {
   const ctx = createRoot();
   const errors = [];
+  const fibers = []; // 成功挂载的 fiber（按挂载顺序；dispose 时逆序释放）
+  let disposed = false;
 
   const entries = pluginsForPage(manifest, moduleId);
   for (const entry of entries) {
@@ -67,14 +73,17 @@ export async function assemblePage({
       const exported = loadPlugin
         ? await loadPlugin(id)
         : await import(pluginUrl(id)).then((m) => m.default);
-      // F6 同款防护：未知服务名 → fiber 永久 PENDING（装配死锁），挂载前校验并跳过
-      const bad = unknownInjects(exported);
-      if (bad.length > 0) {
+      const fiber = await ctx.plugin(exported, entry.config);
+      if (fiber.state === FiberState.PENDING) {
+        // 未知/未提供 inject：Cordis 原生等待使 fiber 停在 PENDING；报错并释放，不留残留
+        const store = fiber._store || {};
+        const unmet = Object.keys(fiber.inject || {}).filter((name) => !store[name]);
+        await fiber.dispose();
         throw new Error(
-          `插件 ${id} inject 引用未知服务: ${bad.join(", ")}（已知: ui/api/state），已跳过挂载`
+          `插件 ${id} 依赖未提供: ${unmet.join(", ") || "(未知)"}（inject 未满足，PENDING，已跳过挂载）`
         );
       }
-      await ctx.plugin(exported, entry.config);
+      fibers.push(fiber);
     } catch (e) {
       errors.push(e);
       log(`[web/kernel] 插件 ${id} 挂载失败: ${e && e.message}`);
@@ -94,7 +103,27 @@ export async function assemblePage({
       container.innerHTML = '<div class="plugin-placeholder">插件界面渲染失败，请刷新页面重试</div>';
     }
   }
-  return { ctx, errors };
+
+  /** 释放本次装配：先卸载当前渲染，再逆序释放已挂 fiber（幂等） */
+  async function dispose() {
+    if (disposed) return;
+    disposed = true;
+    try {
+      ctx.ui.dispose();
+    } catch (e) {
+      log(`[web/kernel] ui.dispose 失败: ${e && e.message}`);
+    }
+    for (const fiber of [...fibers].reverse()) {
+      try {
+        await fiber.dispose();
+      } catch (e) {
+        log(`[web/kernel] fiber.dispose 失败: ${e && e.message}`);
+      }
+    }
+    fibers.length = 0;
+  }
+
+  return { ctx, errors, dispose };
 }
 
 /** 浏览器 bootstrap：解析路径 → 读清单 → 装配渲染（dev 直接 fs、pkg 走内联资产，URL 一致） */

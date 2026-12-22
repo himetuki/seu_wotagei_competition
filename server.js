@@ -13,7 +13,7 @@ const cors = require("cors");
 // 导入核心模块
 const { getAppRoot, dataDir, serverLog } = require("./server/utils");
 const paths = require("./server/paths.cjs");
-const { dbManager, initializeAllDatabases, registerModuleDatabases } = require("./server/database");
+const { dbManager } = require("./server/database");
 const setupRoutes = require("./server/routes/index");
 const { runAllTests } = require("./server/test-utils");
 
@@ -61,37 +61,28 @@ serverLog("=== 诊断结束 ===");
 
 // 启动引导：插件装配 + 数据库初始化（async）+ 路由 + 监听的统一封装
 async function bootstrap() {
-  // cordis 插件装配（P5a 起唯一装配路径）：装配（清单读取 + 插件挂载 + 元数据投影）
-  // → 数据库 → 路由。时序硬约束：装配必须先于 initializeAllDatabases()，否则
-  // ctx.db.define 桥接的模块库缺 docs 行（静默以空 {} 兜底，数据形变）。
+  // cordis 插件装配（唯一装配路径）：清单读取 + 插件挂载 + 元数据投影 + 数据库初始化
+  // 均内聚在装配器/内核服务内（DB 定义由 ctx.db 持有，装配完成后由装配器调用 ctx.db.initialize()）
   try {
     serverLog("[cordis] 正在装配后端插件...");
     const { assembleBackend } = require("./server/cordis/loader");
-    const result = await assembleBackend({ app, dbManager, registerModuleDatabases, serverLog });
+    const result = await assembleBackend({ app, dbManager, serverLog });
     if (result.errors.length > 0) {
       // 装配错误不阻止启动（loader 已回退），但逐条上报
       result.errors.forEach((e) => serverLog(e.message, "error"));
     }
-    // /api/modules 与 /m/:id 元数据源切到 ctx.modules
-    const registry = require("./server/module-registry.cjs");
-    registry.setSource(
-      () => result.ctx.modules.list(),
-      (id) => result.ctx.modules.get(id)
-    );
+    // 兼容期：/api/modules 的旧 registry 间接层仍指向 ctx.modules（module-routes 后续改为直接注入）
+    try {
+      const registry = require("./server/module-registry.cjs");
+      registry.setSource(
+        () => result.ctx.modules.list(),
+        (id) => result.ctx.modules.get(id)
+      );
+    } catch (e) { /* 间接层退役后忽略 */ }
     serverLog("模块系统初始化完成（cordis 装配）");
   } catch (error) {
     // kernel.cjs 缺失等装配失败：快速失败（唯一装配路径，无 legacy 兜底可退）
     serverLog(`[cordis] 装配失败: ${error.message}（若为产物缺失请先运行 npm run build:kernel）`, "error");
-    process.exit(1);
-  }
-
-  // 初始化数据库
-  try {
-    serverLog("正在初始化数据库...");
-    await initializeAllDatabases(); // 使用新的统一初始化函数（async）
-    serverLog("数据库初始化完成");
-  } catch (error) {
-    serverLog(`数据库初始化失败: ${error.message}`, "error");
     process.exit(1);
   }
 

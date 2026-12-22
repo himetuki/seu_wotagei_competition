@@ -10,19 +10,10 @@
  * （web/loader.test.js 单测）——因此用 .mjs 后缀绕开根 package.json 的
  * "type": "commonjs"（.js 会被 node 当 CJS 解析，export 语法直接报错）。
  * 只依赖纯 JS，零 DOM/Fetch，保证可在 node 中运行。
+ *
+ * 未知 inject 不再由本模块预校验：Cordis 原生 inject 等待（PENDING）支持后挂服务唤醒
+ * 先挂依赖方，kernel/assemblePage 在挂载后检测 PENDING fiber、报错并 dispose。
  */
-
-// 已知内置服务白名单（后端 F6 同款防护，前端侧：ui/api/state）。
-// cordis K4：inject 引用未提供的服务 → fiber 永久 PENDING，await ctx.plugin() 死锁，
-// 插件名拼写错（如 "uui"）会卡死整个装配。挂载前校验，非法条目跳过并计入 errors。
-export const KNOWN_SERVICES = ["ui", "api", "state"];
-
-// 返回 exported.inject 中不在白名单内的服务名（inject 兼容 string 与 array 两种 cordis 形式）
-export function unknownInjects(exported) {
-  const inject = exported && exported.inject;
-  const list = Array.isArray(inject) ? inject : inject ? [inject] : [];
-  return list.filter((s) => !KNOWN_SERVICES.includes(s));
-}
 
 /** 解析清单文本。损坏/缺 plugins 数组 → null（kernel 按空清单装配，页面渲染占位）。 */
 export function parseManifest(text) {

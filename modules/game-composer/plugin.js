@@ -166,16 +166,16 @@ module.exports = {
 
     // ---- 路由注册（apply 同步窗口内；scope 生命周期 = 本插件 fiber，
     //      管理页停用/卸载时路由被物理移除，立即 404） ----
-    ctx.server.route((app, { dbManager }) => {
+    ctx.server.route((app, { db }) => {
       /** 读取布局数组（历史数据畸形时回退 []，不抛错） */
       function readList() {
-        const state = dbManager.get("game-composer-layouts").getState();
+        const state = db.get("game-composer-layouts").getState();
         return state && Array.isArray(state.list) ? state.list : [];
       }
 
       /** 整包写回布局数组 */
       function writeList(list) {
-        dbManager.get("game-composer-layouts").setState({ list }).write();
+        db.get("game-composer-layouts").setState({ list }).write();
       }
 
       // 列表（按 name 无序，原样返回）
@@ -263,8 +263,5 @@ module.exports = {
       nav: ["select"],
       order: 17,
     });
-
-    // 插件卸载时同步注销页面元数据（管理页停用后 /api/modules 与 /m/game-composer 同步消失）
-    ctx.effect(() => () => ctx.modules.unregister("game-composer"));
   },
 };

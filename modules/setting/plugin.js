@@ -10,7 +10,7 @@
  */
 module.exports = {
   name: "setting",
-  inject: ["modules", "server"],
+  inject: ["db", "server", "modules"],
   apply(ctx) {
     ctx.modules.registerPage({
       id: "setting",
@@ -22,12 +22,12 @@ module.exports = {
     });
 
     // ---- 原 server/routes/config-routes.js 的配置数据 API 整体迁入（行为逐字节一致） ----
-    ctx.server.route((app, { dbManager }) => {
-      /** 通用 GET：读 dbManager 列表原样返回（原 config-routes 五连 GET 的同构实现） */
+    ctx.server.route((app, { db }) => {
+      /** 通用 GET：读 db 服务中的列表原样返回（原 config-routes 五连 GET 的同构实现） */
       function getConfig(name) {
         app.get(`/api/${name}`, (req, res) => {
           try {
-            const data = dbManager.get(name).getState();
+            const data = db.get(name).getState();
             res.json(data);
           } catch (error) {
             console.error(`获取${name}数据失败:`, error);
@@ -43,7 +43,7 @@ module.exports = {
             if (!req.body || !Array.isArray(req.body)) {
               return res.status(400).json({ error: `无效的${name}数据` });
             }
-            dbManager.get(name).setState(req.body).write();
+            db.get(name).setState(req.body).write();
             console.log(`${name}数据已更新`);
             res.status(200).json({ message: `${name}数据更新成功` });
           } catch (error) {
@@ -65,7 +65,7 @@ module.exports = {
       // （setting 页 / ranking 页）均按数组消费，不再依赖各自兜底
       app.get("/api/award", (req, res) => {
         try {
-          const data = dbManager.get("award").getState();
+          const data = db.get("award").getState();
           const list = Array.isArray(data)
             ? data
             : data && typeof data === "object"
@@ -86,7 +86,7 @@ module.exports = {
           if (!req.body || typeof req.body !== "object") {
             return res.status(400).json({ error: "无效的award数据" });
           }
-          dbManager.get("award").setState(req.body).write();
+          db.get("award").setState(req.body).write();
           console.log("award数据已更新");
           res.status(200).json({ message: "award数据更新成功" });
         } catch (error) {
@@ -95,7 +95,5 @@ module.exports = {
         }
       });
     });
-
-    ctx.effect(() => () => ctx.modules.unregister("setting"));
   },
 };
