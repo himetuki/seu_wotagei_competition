@@ -137,7 +137,7 @@
 <!-- ══════════ 章节内容（源：docs/*.md；正文中的内核 script 闭合标签以反斜杠转义存储，渲染时还原） ══════════ -->
 
 <script type="text/markdown" id="md-intro">
-**《Y.StageX 手册》**聚合了本项目的使用与开发文档（对应 v6.4.0）。Y.StageX 是 WOTA 艺对战平台——**万物皆插件**：每个功能模块都是一对可独立启停、热替换的插件。
+**《Y.StageX 手册》**聚合了本项目的使用与开发文档（对应 v6.4.1）。Y.StageX 是 WOTA 艺对战平台——**万物皆插件**：每个功能模块都是一对可独立启停、热替换的插件。
 
 > **项目名**：Y.StageX——Y.Stage 每年一届，X 代表跨届通用。旧称 Y.Stage3 只因为软件在 Y.Stage3 赛前开发并在赛时使用；现已在文档、包元数据与构建产物中统一为 Y.StageX。
 
@@ -151,7 +151,7 @@
 **阅读提示**
 
 - 左侧目录可随时切换章节；地址栏 hash 可直达（如 `#tutorial`）
-- 内容源文件为 `docs/` 目录下各 `.md`（唯一事实源），修改 md 后请同步本页；各章已按 v6.4.0（Cordis 服务化/解耦、主题与插件管理、可视化编排、全功能回归）同步
+- 内容源文件为 `docs/` 目录下各 `.md`（唯一事实源），修改 md 后请同步本页；各章已按 v6.4.1（Cordis 服务化/解耦、主题与插件管理、可视化编排、全功能回归）同步
 - 全功能浏览器回归（2026-12-22）：全部 22 个页面加载无脚本错误，覆盖设置中心 CRUD/TXT 导入、音乐上传/回收、主题切换、插件启停/热重载/config/主题组、抽签→播放→退出→选胜者→推进、定时搬化棒/体态传技计时与记录、可视化编排与组合舞台、导航与 404 兜底；期间修复 `battle-group1/-1-2` 退出比赛模式后立即选胜者时 DOM 文本竞态（详见开发参考「DOM 文本读取纪律」与架构「验证与测试关口」）
 - 测试环境提示：响应式页面（petite-vue）需完整 Chromium/Chrome 内核支持 Comment 节点插入，音频流程需内核支持 HTMLAudio；简化无头内核可能误报
 - 开发者契约以仓库根目录 `AGENTS.md` 为最高权威；本文与 AGENTS.md 冲突时以 AGENTS.md 为准
@@ -160,7 +160,7 @@
 <script type="text/markdown" id="md-getting-started">
 # 快速上手
 
-> 《Y.StageX 手册》章节 · 读者：现场使用者与开发者（对应 v6.4.0）
+> 《Y.StageX 手册》章节 · 读者：现场使用者与开发者（对应 v6.4.1）
 > 插件开发请进阶阅读 [插件开发教程](#tutorial) 与 [插件开发技术参考](#plugin-development)。
 
 ## 1. 项目是什么
@@ -218,7 +218,7 @@ node server.js       # 启动，控制台出现 [cordis] 装配完成 即成功
 <script type="text/markdown" id="md-usage">
 # 日常使用
 
-> 《Y.StageX 手册》章节 · 现场使用者必读（对应 v6.4.0）。
+> 《Y.StageX 手册》章节 · 现场使用者必读（对应 v6.4.1）。
 
 ## 0. 赛前准备清单（下载 ≠ 能直接上场）
 
@@ -694,7 +694,7 @@ function saveState() {
 <script type="text/markdown" id="md-plugin-development">
 # 插件开发技术参考（Plugin Development Reference）
 
-> 本文是 **Y.StageX** 插件开发的**完整技术参考**（对应 v6.4.0）：API 签名、参数、数据结构、生命周期与错误语义。
+> 本文是 **Y.StageX** 插件开发的**完整技术参考**（对应 v6.4.1）：API 签名、参数、数据结构、生命周期与错误语义。
 > 入门教程见 [`docs/tutorial.md`](#tutorial)；架构总览见 `AGENTS.md` 与 [`cordis-architecture.md`](#cordis-architecture)。
 > 所有签名均与当前实现核对过；cordis 内核的实测 API 结论（K1-K20）收录在 `server/cordis/selfcheck.cjs` 头注释。
 

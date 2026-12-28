@@ -1,6 +1,6 @@
 # 插件开发技术参考（Plugin Development Reference）
 
-> 本文是 **Y.StageX** 插件开发的**完整技术参考**（对应 v6.4.0）：API 签名、参数、数据结构、生命周期与错误语义。
+> 本文是 **Y.StageX** 插件开发的**完整技术参考**（对应 v6.4.1）：API 签名、参数、数据结构、生命周期与错误语义。
 > 入门教程见 [`docs/tutorial.md`](./tutorial.md)；架构总览见 `AGENTS.md` 与 [`cordis-architecture.md`](./cordis-architecture.md)。
 > 所有签名均与当前实现核对过；cordis 内核的实测 API 结论（K1-K20）收录在 `server/cordis/selfcheck.cjs` 头注释。
 

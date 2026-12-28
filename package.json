@@ -1,6 +1,6 @@
 {
   "name": "y-stagex",
-  "version": "6.4.0",
+  "version": "6.4.1",
   "description": "Y.StageX 比赛系统",
   "main": "server.js",
   "scripts": {
