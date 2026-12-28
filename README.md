@@ -14,13 +14,16 @@
 
 ### Release 里的文件怎么选
 
-每个版本的 Release 会发布便携包，解压即用：
+每个版本的 Release 会发布以下资产（只有推送 `v*` 标签才创建/更新 Release；手动触发工作流只上传 Actions 工件，不发布 Release）：
 
 | 文件                     | 内容                                                     | 给谁用              |
 | ---------------------- | ------------------------------------------------------ | ---------------- |
 | `YStageX-Portable.zip` | **便携运行包**：`node/` 运行时 + `app/` 应用核心 + `plugins/` 插件组件层 + `resource/` 数据目录 | 普通用户，**唯一分发形态**  |
+| `y-stageX-dist.zip` | 与 `YStageX-Portable.zip` 相同的运行版副本 | 手动下载 |
+| `y-stageX-source.zip` | 当前提交的源码归档（git archive） | 开发者 |
+| `y-stageX.exe` | 7z 自解压归档（当前未打入自定义 SFX 配置，不是自动启动安装器；解压后手动运行 `启动YStage.bat`） | Windows 单文件归档 |
 
-> 没有 `resource/` 文件夹也没关系：首次运行会**自动创建**所需的目录结构（见"使用说明"）。便携包只是把这些目录提前帮你带齐了。
+> **默认打包会原样复制构建树当前的 `resource/`**（包括已有数据库、音乐与 JSON 数据）；发布前确认不要带入真实选手/成绩数据。需要空白数据包请显式使用 `--no-resource`；空白包首次运行只自动建立数据库与曲库所需目录，**不会创建 `resource/images/`**，背景图随带 `resource/` 的包提供。
 >
 > 历史 Release 中的 `YStage3-Portable.zip` 是更名前的旧文件名，内容与用途相同；当前构建脚本统一产出 `YStageX-Portable.zip`。
 
@@ -28,7 +31,7 @@
 
 1. 下载 `YStageX-Portable.zip`，解压到一个**专用文件夹**里
 2. 双击 `启动YStage.bat`
-3. 首次运行会自动生成缺失的 `resource/` 目录结构，几秒后即可在浏览器访问 <http://localhost:3000>
+3. 首次运行会自动建立缺失的数据库与曲库目录（不创建 `resource/images/`），几秒后即可在浏览器访问 <http://localhost:3000>
 4. 用完后关闭窗口即可
 
 > 若端口 3000 被占用，程序会自动改用 3001、3002……，并在窗口打印 `服务器运行在 http://localhost:xxxx`，访问打印出的地址即可。
@@ -61,14 +64,14 @@ node server.js    # 或 npm start；开发热重启用 npm run dev（nodemon）
 
 ## ⚠ 赛前准备清单（必读：下载 ≠ 能直接上场）
 
-**便携包解压后得到的是一个"空舞台"**——程序能启动，但没有任何选手、音乐和技能数据；操作流程也需要提前熟悉。请务必**至少提前 1~2 天**完成以下准备，不要等到比赛当天。
+**解压后先核对包内数据**：`--no-resource` 打出的空白包（或未带 `resource/` 的包）才是"空舞台"（没有选手、音乐、技能及背景图）；默认打包/CI 包会携带构建树当前的 `resource/`，可能已有示例或本机数据。无论是否预置，操作流程都需要提前熟悉。请务必**至少提前 1~2 天**完成以下准备，不要等到比赛当天。
 
 ### 1. 上手演练（最重要）
 
 在非比赛环境下**完整跑一遍比赛流程**，确认每个环节都会操作：
 
 1. 设置中心导入几名测试选手、几条测试技能
-2. 放几首测试音乐进音乐目录，刷新页面确认列表出现
+2. 放几首测试音乐进音乐目录后重启服务（或在「音乐导入」页向该组上传任意文件触发重扫），再到曲库确认出现
 3. 进任意赛制页面：分组 → 编排 → 抽音乐 → 开始比赛 → 判定胜者 → 推进轮次
 4. 到排名/排行榜页确认成绩出现
 5. 重置数据，再完整走一遍——第二次通常会发现第一次没搞懂的按钮
@@ -77,7 +80,7 @@ node server.js    # 或 npm start；开发热重启用 npm run dev（nodemon）
 
 ### 2. 准备音乐文件（赛前必须就位）
 
-音乐按"组别"分目录存放，**放好后刷新页面（或在「音乐导入」页点刷新按钮）即自动扫描登记**：
+音乐按"组别"分目录存放。**上传成功会自动扫描该组**；手工把文件放进目录后需**重启服务**（或向该组上传任意文件触发重扫）才会登记进赛制页曲库——刷新页面或「刷新文件列表」只重读导入页文件表：
 
 | 组别 | 目录（`resource/musics/` 下） | 对应赛制 |
 | --- | --- | --- |
@@ -87,9 +90,9 @@ node server.js    # 或 npm start；开发热重启用 npm run dev（nodemon）
 | 团体赛游戏音乐 | `games_musics` | 团体赛 |
 | 回收站（暂存下架曲目） | `musics_free` | — |
 
-- 格式：mp3 / wav（也支持 flac / ogg）；建议 50MB 以内
+- 格式：mp3 / wav（也支持 flac / ogg）；上传硬限单个 50MB（直接放文件不受上传限制）
 - 文件名避免特殊字符（中文可用）
-- 也可以不碰文件系统：直接用"音乐导入"页面上传，效果相同
+- 也可以不碰文件系统：直接用"音乐导入"页面上传，上传成功会扫描该组并更新曲库
 
 ### 3. 准备参赛人员列表
 
@@ -111,15 +114,15 @@ node server.js    # 或 npm start；开发热重启用 npm run dev（nodemon）
 
 ### 首次启动后的数据导入
 
-程序自带空数据启动后，选手、技能、音乐等全部在**网页界面**里导入，通常不需要直接编辑文件：
+程序以空白数据启动时，选手、技能、音乐等全部在**网页界面**里导入，通常不需要直接编辑文件：
 
-- **导入选手**：主页 → 设置中心 → 选手管理。支持 txt 批量导入：文件一行一个选手名字，后缀 `.txt`，无需分隔符
+- **导入选手**：主页 →「设置」（设置中心）→ 选手管理。支持 txt 批量导入：先在页面选导入模式（添加/替换），再选择/拖入文件（一行一个名字，后缀 `.txt`），在确认弹窗确认，最后点「保存更改」
 
 - **导入技能**：设置中心 → 技能管理
 
 - **导入奖励**：设置中心 → 奖励管理
 
-- **导入音乐**：设置中心 → 音乐导入（跳转「音乐导入」页批量上传）；也可以直接把音乐文件放进 `resource/musics/<组别目录>`（如 `1yearplus`、`1yearminus`、`1yearplus_ex`、`games_musics`、`musics_free`），再刷新页面
+- **导入音乐**：设置中心 →「音乐导入」标签 → 进入音乐导入页（或直链 `/m/music-import/`）；上传到目标组别后会自动扫描该组。也可以直接把音乐文件放进 `resource/musics/<组别目录>`（如 `1yearplus`、`1yearminus`、`1yearplus_ex`、`games_musics`、`musics_free`），但需**重启服务**才会登记（刷新不会触发扫描）；导入页的刷新按钮只重读目录文件表，把曲目移到回收文件夹会移入 `musics_free`（GUI 不提供回收站浏览/恢复）
 
 > 音乐文件格式建议 mp3 / wav，文件名尽量避免特殊字符。
 
@@ -128,16 +131,16 @@ node server.js    # 或 npm start；开发热重启用 npm run dev（nodemon）
 1. **赛前准备**：在设置中心导入选手、技能、音乐；打开各赛制页面确认数据正确
 2. **抽签/编排**：在赛制页面（一年加组 / 一年内组 / 团体赛 / Drag 式）完成分组与对阵
 3. **抽取音乐**：点击"抽取音乐"，随机滚动结束后确认曲目
-4. **开始比赛**：点击"开始比赛"/"播放音乐"播放音乐，进入比赛模式（BATTLE START 遮罩结束后开播）；按页面提示单击或双击任意位置停止播放
+4. **开始比赛**：点击各页"播放音乐"/"开始比赛"/"比赛开始"；多数页面先显示 `BATTLE START` 遮罩，结束后开播并进入全屏比赛模式（Drag 式配置关闭遮罩，点击即开始）。按页面提示单击或双击任意位置停止播放
 5. **判定胜负**：比赛结束后点击胜者，系统自动计分并推进轮次
 6. **查看结果**：比赛结束后到排名、排行榜、团体排名页面查看成绩
 7. **备份数据**：比赛结束后复制整个 `resource/` 文件夹保存
 
 ### 备份与恢复
 
-- 全部数据都在 `resource/` 文件夹里（选手、赛程、SQLite 数据库、音乐）
+- **业务数据**都在 `resource/` 文件夹里（选手、赛程、SQLite 数据库、音乐）；浏览器 localStorage 的「抽取动作」开关与「Drag 保留背景」不随 `resource/` 备份（Drag 总人数/四强双败另有服务端副本随 SQLite 保存）
 
-- **备份**：复制整个 `resource/` 文件夹即可
+- **备份**：复制整个 `resource/` 文件夹即可备份业务数据（浏览器 localStorage 专属开关见上）
 
 - **恢复**：把备份的 `resource/` 放回程序同目录，覆盖同名文件即可
 
@@ -284,9 +287,9 @@ modules/<模块id>/
 
 - 生成脚手架：`node scripts/new-module.js my-feature "我的功能" [--server]`（自动追加两份装配清单条目）
 
-- 插件契约：`module.exports = { name, inject, apply(ctx, config) }`；`inject` 只能是数组或对象（cordis rc.9 不支持字符串）；服务依赖由 Cordis 原生等待（未提供 → `PENDING`，启动收尾记 error 并跳过，管理面热挂直接拒绝），无静态 inject 白名单；`registerPage` / `db.define` / `onReady` / 前端 `register` / `registerComponent` 均自动绑定调用方 fiber 回收（自定义清理仍用 `ctx.effect`）；`config` 声明 `Config` schema 时由 Cordis 在同一条路径校验/归一化
+- 插件契约：`module.exports = { name, inject, apply(ctx, config) }`；`inject` 只能是数组或对象（cordis rc.9 不支持字符串）；服务依赖由 Cordis 原生等待（未提供 → `PENDING`，启动收尾记 error 并跳过，管理面热挂直接拒绝），无静态 inject 白名单；`registerPage` / `db.define` / `onReady` / 前端 `register` / `registerComponent` 均自动绑定调用方 fiber 回收（自定义清理仍用 `ctx.effect`）；`config` 声明 `Config` schema 时由 Cordis 在同一条路径校验/归一化。**当前内置后端插件均未声明 `Config` 或读取第二参，后端清单也无 `config` 项**；实际消费的静态配置在 `web/front.json` 的页面条目 `config`
 
-- 插件管理页 `/m/plugin-manager/`（本身也是插件）：启停后端插件（即时热重载，请求排空保证在途请求安全完成）、编辑 config、前端插件开关（刷新后生效）；「主题插件」标签提供主题插件组视图（整组启停 / 设为系统主题）
+- 插件管理页 `/m/plugin-manager/`（本身也是插件）：启停后端插件（请求排空有默认 15s 上限、超时强制继续，客户端不会自动重试）、重载后端插件（仅后端代码改盘生效，前端文件需刷新）、将后端 config 写回清单（效果取决于插件是否声明并读取 config）、前端插件开关（刷新后生效）；「主题插件」标签提供主题插件组视图（整组启停 / 设为系统主题）
 
 - 主题以**主题插件组**交付：主题核心 = `modules/component-theme-<id>/` 组件类插件（`apply` 内注册 `theme:<id>` 组件，主题管理页按该前缀自动发现并渲染预览卡），成员组件按 `component-<id>-` 前缀自动归组（也可由核心条目 `group.members` 显式声明）；激活 = 注入样式 + 给 `<html>` 挂主题类，主题选择经 `PUT /api/theme/active`（id 经格式校验）与 localStorage 双写持久化；停用主题插件即回落默认皮肤，既有页面文件零改动
 
@@ -308,19 +311,19 @@ modules/<模块id>/
 
 - **keep-alive 调优**：空闲超时调至 65 秒，避免页面长时间无操作后的保存请求被中止
 
-- **API 相对路径**：前端统一使用 `/api/...`、`/resource/...`，部署到任意端口或环境无需修改代码
+- **API 相对路径**：前端统一使用 `/api/...`、`/resource/...`（从站点根路径发起），更换端口/域名无需修改代码；部署在子路径下需反向代理或注入 base
 
-- **请求排空**：热重载插件时先停止接收该插件的新请求（短暂 503，带 Retry-After），等在途请求全部完成后才切换；比赛进行中的保存不会因热重载丢失
+- **请求排空**：热重载/改 config 时先标记 draining，新请求返回 503（带 `Retry-After: 1`）；默认 15s 上限（`Y_STAGE_DRAIN_TIMEOUT_MS` 可覆盖），超时强制继续，在飞请求可能失败；客户端无自动重试，建议不在比赛中操作
 
 ### 打包与发布
 
-- **便携式打包**（bundle 形态，唯一分发形态）：`node scripts/make-portable.js`（`build.bat` = `npm run build` + 此脚本 `--zip`）组装 `YStageX-Portable/`——`node/`（复制构建机 Node 运行时）、`app/`（esbuild 单文件 `server.bundle.cjs` 含全部生产依赖 + 外置 `sql-wasm.wasm` + `web/` 整树静态（含 `icons.mjs` 等共享资产），**无 node_modules**）、`plugins/`（plugins.json / front.json / 全部模块代码，**可写、可热替换**）、`resource/`（现状数据）；目录内附 `说明.txt`；`--loose` 可产出源码调试形态
+- **便携式打包**（bundle 形态，唯一分发形态）：`node scripts/make-portable.js`（`build.bat` = `npm run build` + 此脚本 `--zip`）组装 `YStageX-Portable/`——`node/`（复制构建机 Node 运行时）、`app/`（esbuild 单文件 `server.bundle.cjs` 含应用核心与全部生产依赖 + 外置 `sql-wasm.wasm` + `web/` 整树静态（含 `icons.mjs` 等共享资产），**无 node_modules**）、`plugins/`（plugins.json / front.json / 全部模块代码，**可写、可热替换**）、`resource/`（默认原样复制构建树现状数据；`--no-resource` 跳过）；目录内附 `说明.txt`；`--loose` 可产出源码调试形态
 
-- 插件路径经 `Y_STAGE_PLUGINS_DIR`、数据路径经 `Y_STAGE_RESOURCE_DIR`、app 根经 `Y_STAGE_APP_ROOT` 环境变量注入：插件层与应用层分离，**清单与 config 的改动即时落盘、重启保持**；bundle 形态下外置插件参与真实模块缓存，管理页热重载改盘即生效
+- 插件路径经 `Y_STAGE_PLUGINS_DIR`、数据路径经 `Y_STAGE_RESOURCE_DIR`、app 根经 `Y_STAGE_APP_ROOT` 环境变量注入：插件层与应用层分离，**清单与 config 的改动写入 `plugins/` 真实文件、写入成功时重启保持**（只读目录写盘失败返回 `persisted:false`）；bundle 形态下外置插件参与真实模块缓存，管理页热重载后端代码改盘即生效
 
-- 插件热替换：改 `plugins/` 下的文件 → `/m/plugin-manager/` 对该插件热重载（改盘即生效，无需重启）；新模块在 `plugins/plugins.json` 追加条目后重启
+- 插件热替换：改 `plugins/` 下的后端文件 → `/m/plugin-manager/` 对该插件热重载（改盘即生效，无需重启；前端 JS/HTML/CSS 改动需刷新页面）；手工编辑清单不会自动同步到运行中的 fiber，新模块/手改后端清单需重启或经管理页重新 toggle / reload
 
-- GitHub Actions（`.github/workflows/package.yml`）：推送 `v*` 标签或手动触发即可自动构建，产出 `YStageX-Portable.zip` 工件并随 Release 发布
+- GitHub Actions（`.github/workflows/package.yml`）：推送 `v*` 标签自动构建并发布 Release（四个资产见上表）；手动触发仅构建并上传 Actions 工件，不发布 Release
 
 ### 测试与验收
 
@@ -345,19 +348,19 @@ modules/<模块id>/
 ## 常见问题
 
 **问：双击 `启动YStage.bat` 后没有自动打开浏览器？**
-答：手动访问终端里打印的地址（默认 <http://localhost:3000）。窗口是服务进程，关闭即停止服务。>
+答：手动访问终端里打印的地址（默认 <http://localhost:3000>）。窗口是服务进程，关闭即停止服务。
 
 **问：没有** **`resource/`** **文件夹，程序能运行吗？**
-答：能。首次运行会自动创建 `resource/` 及所需子目录，之后在网页界面导入选手、技能、音乐即可开始使用。
+答：能。首次运行会自动建立数据库与曲库所需目录（不创建 `resource/images/`，空白环境没有预置背景图），之后在网页界面导入选手、技能、音乐即可开始使用。
 
 **问：报"端口被占用"怎么办？**
 答：程序会自动改用下一空闲端口并在终端打印新地址，直接访问新地址即可。若连续多个端口均被占用，请关闭部分占用端口的程序后重试。
 
 **问：数据存在哪里？如何备份？**
-答：全部在 `resource/` 目录（SQLite 在 `resource/sqlite/`，音乐在 `resource/musics/`）。比赛前复制整个 `resource/` 文件夹即为完整备份。**重要比赛前请备份，并在备用电脑上跑一遍** **`t`** **自检。**
+答：业务数据都在 `resource/` 目录（SQLite 在 `resource/sqlite/`，音乐在 `resource/musics/`）；复制整个 `resource/` 文件夹即可备份业务数据。浏览器 localStorage 中的「抽取动作」开关与「Drag 保留背景」不随备份，换机需重设。**重要比赛前请备份，并在备用电脑上跑一遍** **`t`** **自检。**
 
-**问：音乐无法播放？**
-答：将音乐放入 `resource/musics/` 对应组别目录（`1yearplus`、`1yearminus`、`1yearplus_ex`、`games_musics` 等），再到"音乐导入"页面导入，最后刷新页面。文件名建议避免特殊字符，格式建议 mp3 / wav。
+**问：音乐无法播放或未出现在曲库？**
+答：确认文件在 `resource/musics/` 对应组别目录（`1yearplus`、`1yearminus`、`1yearplus_ex`、`games_musics` 等）；手工放入后需重启服务（或在「音乐导入」页向该组上传任意文件触发重扫），刷新页面只重读导入页文件表。上传限单个 50MB，格式支持 mp3 / wav / flac / ogg；文件名避免特殊字符。
 
 **问：如何新增功能模块？**
 答：运行 `node scripts/new-module.js <id> "名称"` 生成一对插件脚手架并自动追加两份装配清单条目（`server/plugins.json` 与 `web/front.json`）；页面元数据直接写在 `plugin.js` 的 `registerPage`。目录约定与插件规范详见 `AGENTS.md`。

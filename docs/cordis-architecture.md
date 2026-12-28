@@ -76,7 +76,7 @@
 |------|------|
 | `toggle(id, enabled)` | 先经 `ctx.manifest.mutateBackend` 写回条目 `enabled`（原子写）；启用 = `mountPlugin(id, config, { evict: true })`（排空保标记 → dispose 旧 fiber → 逐出缓存 → 重挂 → `resumeScope`）；停用 = `unmountPlugin(id, { drain: "clear" })`（排空 → dispose → `resumeScope`，后续 404）。失败记入 `errors` 并返回 `{ ok:false, error }`。 |
 | `reload(id)` | 要求条目存在且未禁用；`mountPlugin(id, config, { evict: true })`：排空 → dispose → 逐出**整个插件目录**的 `require.cache`（含 `./scanner`、`./routes` 等兄弟模块）→ 重新 `require` 并 `ctx.plugin`。改盘即生效。 |
-| `setConfig(id, config)` | 写回/删除清单条目 `config`；插件已启用且已挂载时先 `drainScope`，再 `fiber.update(config)`（Cordis 原生配置更新：`Config` schema 校验/归一化 + 同一 fiber 重启 re-apply，与初次 `ctx.plugin(exported, config)` 走同一条 Config 校验路径），`await fiber.await()`，最后 `resumeScope`。不再「卸载 → 逐出缓存 → 重挂」；未挂载（如先前挂载失败）则走一次真实挂载。 |
+| `setConfig(id, config)` | 写回/删除清单条目 `config`；插件已启用且已挂载时先 `drainScope`，再 `fiber.update(config)`（Cordis 原生配置更新：声明了 `Config` 时校验/归一化 + 同一 fiber 重启 re-apply，与初次 `ctx.plugin(exported, config)` 走同一条路径；未声明时原样透传），`await fiber.await()`，最后 `resumeScope`。不再「卸载 → 逐出缓存 → 重挂」；未挂载（如先前挂载失败）则走一次真实挂载。当前内置后端插件均未声明 `Config` 或读取第二参、后端清单也无 `config` 项，因此该入口当前只写盘并重放 `apply`，不保证业务效果；实际静态配置在 `web/front.json` 的页面条目中。 |
 | `toggleFront(id, enabled)` | 写回 `web/front.json` 的 `enabled`（专用串行键 `"__front__"` 防并发写坏）；前端插件生命周期 = 页面生命周期，刷新页面后生效。 |
 | `mountPlugin` / `unmountPlugin` | 供装配器与 `toggle`/`reload` 复用；管理面热挂默认 `allowPending: false`——若 `inject` 的服务未提供导致 fiber `PENDING`，立即 `dispose` 并抛出「inject 的服务未提供」错误。boot 路径才传 `allowPending: true`。 |
 
@@ -90,7 +90,7 @@
 
 - 后端清单读取失败/无 `plugins` 数组 → 不挂载任何插件，记录 error，服务器仍可启动；`ctx.manifest.mutateBackend` 磁盘读失败时退回最近一次成功快照整包写并打印警告。
 - 前端清单获取失败/解析失败 → `parseManifest` 返回 null，前端按空清单装配，页面渲染占位，不白屏。
-- 清单写入原子化：写 `<file>.tmp` 后 rename；rename 失败退回直接写并清理临时文件。只读目录写盘失败返回 `persisted:false`（本次进程内内存态仍生效）。
+- 清单写入原子化：写 `<file>.tmp` 后 rename；rename 失败退回直接写并清理临时文件。只读目录写盘失败返回 `persisted:false`；不要假定内存态一定已更新（`toggleFront` 需刷新后才生效，`setConfig` 可能重新从磁盘读到旧配置，以状态查询/实际结果为准）。
 
 ## 3. 清单与元数据单一来源
 
@@ -206,7 +206,7 @@ module.exports = {
 | 命令 | 覆盖 |
 |------|------|
 | `node server/run-unit-tests.js` | **24 个** `*.test.js`（server 13 + web 11），逐文件子进程隔离，任一失败退出码 1 |
-| `node server.js --test-cordis` | 装配自检 v2：A1 装配零错误；A2/A2b 数据库定义基线 25 个 + 引擎已初始化；A3 `ctx.modules.list()` 单一来源投影与顺序；A4 探针插件（route/define/registerPage/effect 回收 + 数据保留）；A5.1–A5.4 Cordis 原生 inject 等待、provider 唤醒、管理面 PENDING 拒绝且无残留；A6.1–A6.8 管理链路（快照/label/group、toggle、reload、fiber.update config、自保护）；A6.9.1–A6.9.8 排空与微窗口端到端（含 HEAD 无体、其他 scope 不受影响、重挂后新 handler）；`--empty` 覆盖空清单分支 |
+| `node server.js --test-cordis` | 装配自检 v2：A1 装配零错误；A2/A2b 数据库定义基线 25 个 + 引擎已初始化；A3 `ctx.modules.list()` 单一来源投影与顺序；A4 探针插件（route/define/registerPage/effect 回收 + 数据保留）；A5.1–A5.4 Cordis 原生 inject 等待、provider 唤醒、管理面 PENDING 拒绝且无残留；A6.1–A6.8 管理链路（快照/group 基本检查、toggle、reload 可用性、fiber.update config、自保护）；A6.9.1–A6.9.8 排空端到端（含 HEAD 无体、其他 scope 不受影响、重挂后新 handler、toggle off 404；**微窗口拦截由 `server/http/router.test.js` 单测覆盖**）；`--empty` 覆盖空清单分支 |
 | `node server.js --test` | 数据库操作回归 6 项，测完自动退出 |
 | `node scripts/endpoint-diff.js --compare` | 35/35 端到端 HTTP 行为基线逐字节对比；**不重录**（`endpoint-baseline.json` 不重录直绿） |
 | `npm run build` | `vendor:petite-vue` → `build:kernel` → `build:web` → `build:server` |
@@ -217,7 +217,7 @@ module.exports = {
 - server 侧 13：`server/paths.test.js`、`server/utils.test.js`、`server/http/{index,router,shim,static}.test.js`、`server/cordis/services/{modules,server,db,manifest}.test.js`（其中 `manifest.test.js` 覆盖 `ctx.manifest` 读写 / 原子写 / 损坏兜底 / 清单改道）、`server/cordis/plugin-isolation.test.js`（插件自包含边界）、`server/database.test.js`（`openDatabase` 的引擎/物化/一次性 JSON→SQLite 迁移与 `materializeDefinition`）、`server/core-plugins.test.js`（`core-data-api` 的 winners/winner/data/reset + 原型污染键 400；`core-static-routes` 的 JSON 穿越 400 / 真实 JSON 200）。
 - web 侧 11：`web/loader.test.js`、`web/icons.test.js`、`web/ui.test.js`、`web/kernel-lifecycle.test.js`、`web/lib/{random,persist,undo,reactive,timers,body-class}.test.js`、`web/components/compose.test.js`。
 
-**浏览器全功能回归（2026-12-22）**：对全部 22 个页面与核心流程（设置 CRUD/TXT 导入、音乐上传/回收、主题切换、插件启停/热重载/config/主题组、抽签→播放→退出→选胜者→推进、搬化棒/体态传技计时与记录、可视化编排预览/保存/连线/组合舞台、导航与 404/API 兜底）完成完整 Chromium 回归；期间定位并修复 `battle-group1` / `battle-group1-2` 退出比赛模式后立即点选胜者时 `innerText` 因布局时序返回空串导致误报「选手名称无效」/空胜者的缺陷（读取改用 `textContent`，见 §4 DOM 文本读取纪律与 `AGENTS.md` §6.3）。响应式页面（petite-vue）依赖 DOM Comment 节点插入、音频流程依赖 HTMLAudio 解码；简化/自定义无头内核缺失这些能力时会误报，须在完整 Chromium/Chrome 中复验。
+**浏览器全功能回归（2026-12-22）**：对全部 22 个页面与核心流程（设置 CRUD/TXT 导入、音乐上传/回收、主题切换、插件启停/热重载/config/主题组、抽签→播放→退出→选胜者→推进、搬化棒/体态传技计时与记录、可视化编排预览/保存/连线/组合舞台、导航与 404/API 兜底）完成完整 Chromium 回归；期间定位并修复 `battle-group1` / `battle-group1-2` 退出比赛模式后立即点选胜者时 `innerText` 因布局时序返回空串导致误报「选手名称无效」/空胜者的缺陷（读取改用 `textContent`，见 `docs/plugin-development.md` §3.6「DOM 文本读取纪律」与 `AGENTS.md` §6.3）。响应式页面（petite-vue）依赖 DOM Comment 节点插入、音频流程依赖 HTMLAudio 解码；简化/自定义无头内核缺失这些能力时会误报，须在完整 Chromium/Chrome 中复验。
 
 ## 8. 迁移注意与已退役机制
 
@@ -233,7 +233,7 @@ module.exports = {
 - 旧路由环境 `{ dbManager, serverLog, dataDir }`（现为 `{ db, serverLog, dataDir }`，`db` = `ctx.db` 服务）；
 - 「路由必须在 apply 同步窗口内注册」的硬约束（仍推荐在 `apply` 内注册，但路由 scope 已绑定调用方 fiber，支持异步注册）；
 - 插件注册后的手写 `ctx.effect(() => () => ctx.modules.unregister(id))` / 组件 `ctx.effect` 清理（`registerPage` / `define` / `onReady` / `register` / `registerComponent` 均自动绑定调用方 fiber 回收；自定义清理仍可用 `ctx.effect`）；
-- 「config 更新 = 卸载 → 逐出缓存 → 重挂」的旧路径（现走 Cordis `fiber.update(config)`，与初次挂载共用 Config 校验/归一化路径；只有 `reload` 真实文件改盘才逐出缓存重挂）。
+- 「config 更新 = 卸载 → 逐出缓存 → 重挂」的旧路径（现走 Cordis `fiber.update(config)`，与初次挂载共用 Config 校验/归一化路径，不逐出缓存；`reload` 与重新启用 `toggle` 才会逐出缓存重挂）。
 
 保持不变（兼容性承诺）：
 

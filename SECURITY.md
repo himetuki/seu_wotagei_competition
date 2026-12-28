@@ -8,6 +8,8 @@
 面向**单机 / 局域网现场比赛**：由本机运维者启动 `node server.js`（或便携包 `启动YStage.bat`），
 现场浏览器经局域网访问。不面向公网部署（见 README「可以部署到公网远程使用吗」）。
 
+> **当前无登录/鉴权**：服务监听本机所有接口，全局 CORS 允许任意来源（`Access-Control-Allow-Origin: *`）；能访问该端口的局域网客户端都可调用数据写入、上传、主题切换与 `/api/plugins*` 管理接口，并改写清单条目中已存在插件的 `enabled`、`config`（不能经 HTTP 提交插件代码或修改 `target`/路径）。`/m/plugin-manager/` 的自保护只阻止操作自身，不是访问控制。请在受信、隔离的局域网使用，不要把「不建议公网部署」当作技术访问控制。
+
 ## 资产
 
 - `resource/` 数据层：SQLite 业务数据（`resource/sqlite/y-stage.sqlite`）、音乐库、JSON 数据文件
@@ -15,17 +17,18 @@
 
 ## 不可信输入
 
-- HTTP 请求体 / 查询串 / 路径参数（来源：局域网浏览器客户端）
+- HTTP 请求体 / 查询串 / 路径参数（来源：局域网浏览器客户端；含 `/api/plugins*` 管理接口写入的 `enabled`、`config` 等字段）
 - multipart 上传的文件内容与原始文件名
 
-**不属于**不可信输入：装配清单（`plugins.json` / `front.json`）与插件代码。理由见下节信任边界。
+**本地受信但运行期会被管理接口写入的输入**：仓库文件、装配清单（`plugins.json` / `front.json`）与插件代码的初始内容由本机运维者控制，属受信；管理接口写入的 `enabled` / `config` 来自 HTTP 请求体，按不可信输入处理（不改变 `target`/路径）。理由见下节信任边界。
 
 ## 信任边界
 
 | 边界 | 判定 | 依据 |
 |------|------|------|
-| 局域网 HTTP 客户端 → 服务端路由 / 静态服务 | **不可信** | 路径相关入参一律经 `safeJoin` / `safeBasename` 约束在指定基准目录内 |
+| 局域网 HTTP 客户端 → 服务端路由 / 静态服务 / 数据写入与管理 API | **不可信** | 路径相关入参经 `safeJoin` / `safeBasename` 或静态层等价的 `path.relative` 校验约束在基准目录内；管理 API 只能改已有清单条目的受控字段，无鉴权与来源限制（见部署形态） |
 | 本机运维者 → 仓库文件、`plugins/` 清单、插件代码 | **可信** | 运维者已拥有本机文件写权限；改插件代码/清单即等价于在本机执行代码的权限 |
+| 管理接口写入的 `enabled` / `config` | **不可信输入** | 来自 HTTP 客户端；只写回已有条目，不改变 `target`/路径；`config` 仅在插件声明 `Config` 时由 Cordis 校验，当前内置后端插件未声明 `Config`/未读取 config |
 
 ### 为什么"插件加载"是受信操作
 
@@ -33,23 +36,22 @@
 配合 `require.cache` 逐出实现热重载。这是插件架构的**必需机制**，其含义是
 「能在本机放置插件文件的人，本就能在本机执行代码」——不构成额外提权。
 
-该机制对**远程客户端不可达**：HTTP 层无法提交插件代码或改变插件路径；装配清单是本地文件，
-模块 id 经 slug 白名单校验（`^[a-z0-9][a-z0-9-]*$`）。
+HTTP 层无法提交插件代码或改变插件路径/`target`；但局域网客户端可通过无鉴权的管理接口改写已有条目 `enabled` / `config`（不改变代码文件或加载路径）。装配清单的模块 id 经 slug 白名单校验（`^[a-z0-9][a-z0-9-]*$`）。
 
-主题插件系统未新增受信面：清单展示字段 `label` / `group` 为纯展示元数据（仅随
-`GET /api/plugins` 快照透传给管理页渲染）；`PUT /api/theme/active` 仅接受经
+主题插件系统未新增代码提交面：清单字段 `label` / `group.name` 为展示元数据（随
+`GET /api/plugins` 快照透传给管理页渲染）；`group.members` 会影响管理页「启用/禁用整组」实际操作的成员集合，属于受信清单的行为配置；`PUT /api/theme/active` 仅接受经
 `/^[a-z][a-z0-9-]{0,39}$/` 校验的主题 id，写入 SQLite 文档存储。
 
 ## 安全不变量
 
 1. HTTP 来源的路径片段必须经 `safeJoin`（resolve 后断言位于基准目录内）与 `safeBasename`
-   （只接受纯文件名），不得逃逸出其指定目录
+   （只接受纯文件名）或静态层等价的 `path.relative` 校验，不得逃逸出其指定目录
 2. 参与路径拼接的模块 id 必须是安全 slug，在装配清单解析的信任边界处集中校验
-3. 静态服务仅暴露白名单路径（`/resource/**`、`/web/**`、`/favicon.ico`）；
+3. 静态服务仅暴露白名单路径（`/resource/**`（明确排除 `/resource/sqlite/**`）、`/web/**`、`/favicon.ico`）；
    仓库源码（`/server/**`、`/scripts/**`、`/package.json`）不可经静态层读取
-4. 服务端仅以 `spawn` 参数数组形式调用本机清理命令（`taskkill`），不拼接 shell 字符串
+4. 管理接口只允许操作清单中已存在的插件条目；`plugin-manager` 对自身的启停/重载/config 一律返回 400；不提供经 HTTP 提交插件代码或改变插件路径的入口
 
-上述不变量由 `server/utils.test.js` 与 `server/http/static.test.js` 的用例锁定。
+上述路径/静态相关不变量由 `server/utils.test.js`、`server/http/static.test.js`、`server/core-plugins.test.js` 等用例覆盖；插件自包含由 `server/cordis/plugin-isolation.test.js` 守门。
 
 ## 已声明的排除项（扫描器误报说明）
 

@@ -25,6 +25,8 @@ modules/my-feature/
 
 页面元数据（导航显示名单）的唯一来源是后端插件 `apply` 内的 `ctx.modules.registerPage({ id, name, description, icon, nav, order })`，`/api/modules` 由 `ctx.modules.list()` 直接投影（顺序 = `plugins.json` 顺序）。`enabled:false` = 不挂载但数据保留；未列出 = 不挂载。纯后端功能插件只进 `server/plugins.json`；组件类插件只进 `web/front.json`。
 
+**任务边界与默认交付**：如无特别说明，新功能只改对应 `modules/<id>/` 与必要清单条目，不改内核、共享设施或其他模块；缺图标按 §5.1 处理，L1 共享资产仅做维护性修改（须同步测试并复跑验证关口，见 §13 第 6 条）。默认交付页面模块（上述目录、两份清单）；仅被多页复用的有生命周期 UI 才做组件类插件；无页面的后端能力做纯后端插件；换肤按主题插件组交付。未明确的可选默认值沿用仓库实现既有默认（如 `enabled` 默认启用、`pages` 缺省仅匹配自身 target）；不要新增与需求无关的模块、接口或依赖。
+
 ## 2. 准备
 
 - 能跑 `node server.js` 且控制台无 error（见[快速上手](./getting-started.md)）
@@ -144,7 +146,7 @@ statusEl.innerHTML = icon("circle-check", { size: 16 }) + " 已保存";
 | L1 共享资产 | `web/lib/*.mjs`、`web/components/compose.mjs`、`web/components/grid.css` | 纯函数/纯样式：无监听、无定时器、无网络、无模块级可变状态；必须配 `*.test.js` | 直接 `import`（origin 相对路径），不注册插件、不进清单 |
 | L2 组件类插件 | `modules/component-<名>/`（仅 `front/{plugin,view}.js`） | 有生命周期（监听/定时器/网络/多媒体）且被 **≥2 个页面**复用 | 进 `web/front.json`（`kind:"component"` + `pages`），享受 `enabled:false` 禁用与热开关 |
 
-现有 L1 资产：`/web/lib/random.mjs` 的 `shuffle/pickN/pickOne`（等概率随机，替代有偏洗牌）、`/web/lib/persist.mjs` 的 `createPersistence`（双写持久化）、`/web/lib/undo.mjs` 的 `createUndoStack`（撤销栈）、`/web/components/compose.mjs` 的 `mountFromConfig`（页面装配器）、`/web/components/grid.css`（零媒体查询布局原语 `.grid-cards` / `.grid-flow` / `.grid-split` / `.card`）。现有 L2 组件：`music-player`（音乐播放 + 比赛模式）、`draw-machine`（抽签动画）、`toast`（轻提示）、`confirm-dialog`（确认对话框）、`player-list`（选手名单）、`score-board`（多队计分）、`countdown`（倒计时）、`music-source`（曲库数据源）、`neon-penlights`（霓虹荧光棒人浪），以及主题插件 `theme:neon`（霓虹主题核心）。
+现有 L1 资产：`/web/lib/random.mjs` 的 `shuffle/pickN/pickOne`（等概率随机，替代有偏洗牌）、`/web/lib/persist.mjs` 的 `createPersistence`（双写持久化）、`/web/lib/undo.mjs` 的 `createUndoStack`（撤销栈）、`/web/lib/timers.mjs` 的 `createTimerRegistry`（定时器登记与统一清理）、`/web/lib/body-class.mjs` 的 `createBodyClassRef`（body class 引用计数）、`/web/lib/reactive.mjs` 的 `loadReactive/createReactiveScope/mountReactiveSafe`（响应式管理页封装）、`/web/components/compose.mjs` 的 `mountFromConfig`（页面装配器）、`/web/components/grid.css`（零媒体查询布局原语 `.grid-cards` / `.grid-flow` / `.grid-split` / `.card`）。现有 L2 组件：`music-player`（音乐播放 + 比赛模式）、`draw-machine`（抽签动画）、`toast`（轻提示）、`confirm-dialog`（确认对话框）、`player-list`（选手名单）、`score-board`（多队计分）、`countdown`（倒计时）、`music-source`（曲库数据源）、`neon-penlights`（霓虹荧光棒人浪），以及主题插件 `theme:neon`（霓虹主题核心）。
 
 组件表 API（`ctx.ui`）：`registerComponent(name, factory)`、`unregisterComponent(name)`、`component(name)`（→ `factory | null`）、`listComponents()`；均为 Cordis Service `ctx.ui` 的方法，注册自动绑定调用方 fiber、卸载自动注销（仅当 owner 匹配）——组件插件被 `enabled:false` 禁用后 `component(name)` 返回 `null`，页面据此降级。完整 API 见[技术参考](./plugin-development.md) §3.2。
 
@@ -156,7 +158,7 @@ statusEl.innerHTML = icon("circle-check", { size: 16 }) + " 已保存";
 node scripts/new-module.js my-widget "我的组件" --component --pages drag,music-draw
 ```
 
-组件 id 自动补 `component-` 前缀，只生成 `front/{plugin,view}.js` + `web/front.json` 条目（**不生成** `index.html` / `style.css` / 后端 `plugin.js`）。组件名 = `registerComponent` 的公开标识（kebab-case），页面侧按名字取用。
+组件 id 自动补 `component-` 前缀，只生成 `front/{plugin,view}.js` + `web/front.json` 条目（**不生成** `index.html` / `style.css` / 后端 `plugin.js`）。组件名 = `registerComponent` 的公开标识（kebab-case），页面侧按名字取用。**省略 `--pages` 会写入 `pages: []`，组件不会在任何页面加载**；生成后必须按实际宿主页面补 `pages`（或在命令里显式传 `--pages`）。
 
 ### 6.2 页面侧取用（最小范例，含降级）
 
@@ -199,6 +201,8 @@ if (factory) mounted.cleanups.push(factory(host, props, ctx));
 | `slots` | 组件宿主选择器，**键是组件名**；值为字符串 = 单实例 |
 | `components` | 组件静态 props（时序/颜色/文案）；运行时 props（页面 `view.js` 提供）浅合并优先 |
 
+> **`compose: []` 不等于零装配**：缺省或显式 `[]` 都按缺省处理，`slots` 非空时会装配全部 slots 并告警；本页零装配请在 `mountFromConfig` 调用时传 `names: []`（见技术参考 §3.8）。
+
 **多实例**：`slots` 的值写成数组（多个宿主选择器），`components` 的值写成数组，**按实例下标一一对应**（数组取第 i 项；`components` 传对象则所有实例共用同一份）。范例：`modules/music-draw/` 三曲库 = 3 个 `music-player` + 3 个 `draw-machine`，宿主用 `data-slot="music-1yearminus"` 之类的短名承载。
 
 组件的完整 API 签名、装配器参数（`runtimeProps` / `names` 条件装配）、`kind` / `pages` 清单字段与组件纪律，见[插件开发技术参考](./plugin-development.md) §3.8 与 §4.1。
@@ -240,8 +244,8 @@ function saveState() {
 
 - **挂载**：后端装配器按 `server/plugins.json` 顺序挂载（`inject` 未满足先 `PENDING`，后方 provider 提供后自动唤醒；全部挂载后 `ctx.db.initialize()` 建库/物化/迁移并触发 `onReady`）；前端按 `web/front.json` 装配，`register` 后按 key 渲染。`ctx.ui.register` 绑定调用方 fiber，页面被自动注销时若正在渲染会先 cleanup 再清空容器
 - **停用**：物理生效——后端路由与页面 404、前端代码不再下载；**SQLite 数据保留**（定义注销但数据行不动），重新启用即恢复
-- **热重载**：改盘上的插件文件 → 管理页点"重载"→ 请求排空（在飞请求安全完成后切换；重挂间隙命中旧路径返回 503）→ 逐出**整个插件目录**的 require 缓存 → 新代码生效，**全程无需重启**
-- **改 config**：管理页写回清单后走 Cordis 原生 `fiber.update(config)`（`Config` 校验/归一化 + 同 fiber 重启 re-apply），不再卸载/逐出缓存重挂
+- **热重载**：改盘上的后端插件文件 → 管理页点"重载"→ 请求排空（默认 15s 上限，超时强制继续；重挂间隙命中旧路径返回 503）→ 逐出**整个插件目录**的 require 缓存 → 新代码生效，**全程无需重启**；前端 JS/HTML/CSS 改动需刷新页面
+- **改 config**：管理页写回清单后走 Cordis 原生 `fiber.update(config)`（`Config` 校验/归一化 + 同 fiber 重启 re-apply），不再卸载/逐出缓存重挂；机制是否产生业务效果取决于插件是否声明并读取 config——当前内置后端插件均未声明 `Config`/未读取第二参，后端清单也无 `config` 项，实际静态配置在 `web/front.json` 的页面条目
 - **前端插件开关**：落盘后刷新页面生效（组件类插件同理——`enabled:false` 时不被任何页面加载）；`assemblePage` 返回 `{ ctx, errors, dispose }`，`dispose()` 先 `ui.dispose()` 再逆序释放已挂 fiber
 
 ## 10. 命名约定
@@ -295,7 +299,7 @@ function saveState() {
 3. **`scope.use(fn)` 无路径中间件** → 热重载排空失效，禁止
 4. **监听不传 `{ signal }`** → 重渲染双绑，事件触发两次
 5. **写死 `localhost:3000`** → 换环境即坏，一律 origin 相对路径
-6. **改了内核/共享设施** → 后果自负；一切功能自包含于 `modules/<id>/`（唯一例外：缺图标时向 `web/icons.mjs` 追加 path）
+6. **改了内核/共享设施** → 新增功能默认自包含于 `modules/<id>/`，不改内核与共享设施；缺图标按 §5.1 向 `web/icons.mjs` 追加 path，L1 共享资产（`web/lib/*.mjs`、`web/components/compose.mjs`、`web/components/grid.css`）仅做维护性修改，并须同步其同名测试、复跑 `node server/run-unit-tests.js` 与 `node scripts/endpoint-diff.js --compare`
 7. **后端插件 require 项目内 `server/` 或 npm 包** → 便携 bundle 下外置插件解析失败；只用 Node 内置、同目录相对模块与 `ctx` 注入服务（上传中间件用 `ctx.server.multer`）——`plugin-isolation.test.js` 会拦
 8. **用 emoji 或自绘/粘贴 SVG 当图标** → 多份事实来源必然漂移；统一走 `web/icons.mjs` 的 `icon()` / `iconEl()`
 9. **组件内模块级可变状态** → 页面同时挂载同一组件多个实例时串台（音乐播放器 P0 缺陷根因）；状态只放工厂调用的局部变量
