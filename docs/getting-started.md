@@ -1,17 +1,17 @@
 # 快速上手
 
-> 《Y.Stage3 手册》章节 · 读者：现场使用者与开发者
+> 《Y.StageX 手册》章节 · 读者：现场使用者与开发者（对应 v6.4.0）
 > 插件开发请进阶阅读 [插件开发教程](./tutorial.md) 与 [插件开发技术参考](./plugin-development.md)。
 
 ## 1. 项目是什么
 
-Y.Stage3 是 WOTA 艺（荧光棒舞蹈）对战平台：管理选手、技能、音乐，支持一年加组、一年内组、团体赛、Drag 对阵树等赛制。
+**Y.StageX** 是 WOTA 艺（荧光棒舞蹈）对战平台：管理选手、技能、音乐，支持一年加组、一年内组、团体赛、Drag 对阵树等赛制。（Y.Stage 每年一届，X 代表跨届通用；旧称 Y.Stage3 来自软件在 Y.Stage3 赛前开发并在赛时使用。）
 
-架构一句话：**万物皆插件**。每个功能模块 = 一对插件（后端 `plugin.js` + 前端 `front/plugin.js`）+ 两份装配清单条目（`server/plugins.json` 与 `web/front.json`；页面元数据由后端插件 `ctx.modules.registerPage` 声明）；页面仍是独立页面 `/m/<id>/`，由服务端（Node 内置 http + 自研 y-router + cordis 插件内核，内核能力以 Cordis `Service` 提供）与前端内核（`/web/kernel.js`）分别装配。**新增功能不需要修改任何共享代码。** 外观同样插件化：主题以「主题插件组」形式启停，在 `/m/theme-manager/` 一键切换系统级主题（默认 / 霓虹等，全场屏幕刷新生效）。当前架构与迁移说明见 [Cordis 服务化架构](./cordis-architecture.md)。
+架构一句话：**万物皆插件**。每个功能模块 = 一对插件（后端 `plugin.js` + 前端 `front/plugin.js`）+ 两份装配清单条目（`server/plugins.json` 与 `web/front.json`；页面元数据由后端插件 `ctx.modules.registerPage` 声明）；页面仍是独立页面 `/m/<id>/`，由服务端（Node 内置 http + 自研 y-router + cordis 插件内核，内核能力以 Cordis `Service` 提供）与前端内核（`/web/kernel.js`）分别装配。**新增功能不需要修改任何共享代码。** 外观同样插件化：主题以「主题插件组」形式启停，在 `/m/theme-manager/` 一键切换系统级主题（默认 / 霓虹等，全场屏幕刷新生效）；运行时可在 `/m/plugin-manager/` 启停插件、编辑 config、热重载，并用「主题插件」标签整组管理主题。当前架构与迁移说明见 [Cordis 服务化架构](./cordis-architecture.md)；本手册聚合页为 `docs/handbook.html`（在线版：<https://himetuki.github.io/seu_wotagei_competition/>）。
 
 ## 2. 现场使用者（便携包）
 
-1. 从 Release 下载 `YStage3-Portable.zip`，解压到一个**专用文件夹**
+1. 从 Release 下载 `YStageX-Portable.zip`（历史 Release 中旧名 `YStage3-Portable.zip` 为同一便携包的更名前资产），解压到一个**专用文件夹**
 2. 双击 `启动YStage.bat`，浏览器访问 <http://localhost:3000>
 3. 首次运行会自动生成缺失的 `resource/` 目录结构
 4. 用完关闭窗口即可
@@ -47,6 +47,8 @@ node server.js       # 启动，控制台出现 [cordis] 装配完成 即成功
 - 数据自检：启动后终端输入 `t`；开发测试入口 `node server.js --test`（跑完自动退出，exit 0）
 - 装配自检：`node server.js --test-cordis`（插件装配断言 v2：A1–A6.9，含数据库基线、元数据唯一来源、inject PENDING 语义、管理链路与排空）
 - 单元测试：`node server/run-unit-tests.js`（24 个测试文件：server 13 + web 11）
+- HTTP 行为基线：`node scripts/endpoint-diff.js --compare`（35/35，不重录直绿）
+- 便携打包：`node scripts/make-portable.js [--zip]`（bundle 形态产出 `YStageX-Portable/` 与同名 zip；CI 在推送 `v*` 标签时自动出包并发布 Release）
 
 ## 4. 数据在哪
 

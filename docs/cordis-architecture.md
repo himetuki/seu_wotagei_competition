@@ -1,6 +1,6 @@
 # Cordis 服务化与解耦架构
 
-> 《Y.Stage3 手册》章节 · 面向开发者与维护者。
+> 《Y.StageX 手册》章节 · 面向开发者与维护者。
 > 本文说明 `refactor/cordis-decouple` 之后当前实现的架构：Cordis `Service` 化内核、装配/卸载时序、路由 scope 与 tail 层、清单与元数据单一来源、插件自包含边界、前端生命周期与验证关口。
 > 开发者权威契约仍以仓库根目录 [`AGENTS.md`](../AGENTS.md) 为准；历史设计决定见 [`cordis-decouple-plan.md`](./cordis-decouple-plan.md)（**已实施（历史设计记录）**）。
 
@@ -210,7 +210,7 @@ module.exports = {
 | `node server.js --test` | 数据库操作回归 6 项，测完自动退出 |
 | `node scripts/endpoint-diff.js --compare` | 35/35 端到端 HTTP 行为基线逐字节对比；**不重录**（`endpoint-baseline.json` 不重录直绿） |
 | `npm run build` | `vendor:petite-vue` → `build:kernel` → `build:web` → `build:server` |
-| `node scripts/make-portable.js [--zip]` | 便携打包（bundle 形态，默认）；产出 `YStage3-Portable/`，可对便携目录做启动/热重载/插件自包含冒烟 |
+| `node scripts/make-portable.js [--zip]` | 便携打包（bundle 形态，默认）；产出 `YStageX-Portable/`，可对便携目录做启动/热重载/插件自包含冒烟 |
 
 24 个单测文件明细：
 

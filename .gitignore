@@ -290,8 +290,8 @@ node_modules/
 # Build outputs
 dist-server/
 server/cordis/kernel.cjs
-YStage3-Portable/
-YStage3-Portable.zip
+YStageX-Portable/
+YStageX-Portable.zip
 .pkg-cache/
 
 # 运行时数据（sql.js 自动生成，不入库）

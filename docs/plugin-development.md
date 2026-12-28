@@ -1,6 +1,6 @@
 # 插件开发技术参考（Plugin Development Reference）
 
-> 本文是插件开发的**完整技术参考**：API 签名、参数、数据结构、生命周期与错误语义。
+> 本文是 **Y.StageX** 插件开发的**完整技术参考**（对应 v6.4.0）：API 签名、参数、数据结构、生命周期与错误语义。
 > 入门教程见 [`docs/tutorial.md`](./tutorial.md)；架构总览见 `AGENTS.md` 与 [`cordis-architecture.md`](./cordis-architecture.md)。
 > 所有签名均与当前实现核对过；cordis 内核的实测 API 结论（K1-K20）收录在 `server/cordis/selfcheck.cjs` 头注释。
 
@@ -614,6 +614,8 @@ const mounted = mountFromConfig({
 | 构建 / 便携 | `npm run build`、`node scripts/make-portable.js [--zip]` | 依次 vendor:petite-vue → build:kernel → build:web → build:server；便携打包产出 bundle 形态目录（外置插件自包含，music-library / core-\* 无需 app node_modules） |
 
 **发布前检查单**（完整版见 `AGENTS.md` §6.8）：契约正确、inject 为数组/对象且服务真实存在、两份装配清单同步（页面元数据只在 `registerPage`）、key=模块 id、signal+cleanup、组件装配降级不崩（组件禁用时插槽留空）、后端插件自包含（无 server/ 或 npm require）、管理页可见无 error、`run-unit-tests` 24/24、endpoint-diff 35/35 全绿。
+
+**浏览器全功能回归（2026-12-22，v6.4.0）**：全部 22 个页面零脚本错误，共 175 项交互断言通过——设置中心选手/技能/奖励 CRUD、TXT 导入与确认弹窗、音乐上传/回收、主题切换（默认/霓虹与 `data-theme-core`）、插件启停/热重载/config/主题组、抽签→抽音乐→播放/退出→选胜者→推进轮次、定时搬化棒/体态传技计时与记录查询、可视化编排（props 校验/连线/预览/保存/删除）与组合舞台运行、首页/赛制/游戏中心/排名导航及 404 兜底。响应式页面（petite-vue）需完整 Chromium/Chrome 内核支持 Comment 节点插入，音频流程需内核支持 HTMLAudio；简化/自定义无头内核缺失这些能力时会误报挂起/播放失败，必须在完整浏览器中复验。本轮同时修复了 `battle-group1` / `battle-group1-2` 退出比赛模式后立即选胜者的空名竞态（DOM 业务文本读取改用 `textContent`，见 §3.6 DOM 文本读取纪律）。
 
 ---
 

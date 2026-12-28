@@ -1,4 +1,6 @@
-# AGENTS.md — Y.Stage3 项目指南
+# AGENTS.md — Y.StageX 项目指南
+
+> 项目名为 **Y.StageX**（Y.Stage 每年一届，X 代表跨届通用）。旧称 Y.Stage3 只因为软件在 Y.Stage3 赛前开发并在赛时使用；文档、包元数据与构建产物统一使用 Y.StageX，不再使用旧名。
 
 ## 0. 项目概述
 
@@ -16,7 +18,7 @@ WOTA艺（荧光棒舞蹈）对战平台。基于 **Node.js（内置 http + 自�
 ## 1. 项目目录结构
 
 ```
-Y.Stage3/
+Y.StageX/
 ├── modules/                    # ★ 功能模块 = 一对插件 + 页面资产
 │   ├── _template/              # 旧脚手架模板（仅历史参考；新模块用 scripts/new-module.js 生成）
 │   ├── <模块id>/               # 页面模块：如 home / select / drag / plugin-manager ...
@@ -76,7 +78,7 @@ Y.Stage3/
 │   └── musics/                 # 音乐库（扫描后更新 SQLite 曲库文档）
 ├── server.js                   # 服务端主入口
 ├── dist-server/                # 构建产物（gitignored，npm run build:server 生成的服务端 bundle）
-├── build.bat                   # 一键打包：build → make-portable → YStage3-Portable/（+zip）
+├── build.bat                   # 一键打包：build → make-portable → YStageX-Portable/（+zip）
 └── package.json
 ```
 
@@ -449,7 +451,7 @@ music-player 的 `play(item)` 为 P15 新增 api（`item ? setItem(item) : 不�
    **L1 资产：可 import ≠ 可随手改**——`web/lib/*.mjs`、`web/components/compose.mjs`、`web/components/grid.css` 与 `web/icons.mjs` 向所有模块开放 import（准入见 4.2），但它们是 8 个以上模块的共同依赖面：改动 `web/lib/*.mjs` / `compose.mjs` 必须同步其同名 `*.test.js`，且一律复跑 `node server/run-unit-tests.js` 与 `node scripts/endpoint-diff.js --compare`（不重录直绿）后才算完成。
 2. **前端 API 一律使用 origin 相对路径**（`/api/...`、`/resource/...`、`/web/...`），兼容任意部署环境（本地、预览代理、生产同域）；不要写死 `http://localhost:3000`（服务端代码内部仍可用 `process.env.PORT`）。
 3. **★ 两份装配清单同步追加铁律**：新模块必须在 `server/plugins.json` 与 `web/front.json` 各追加条目（脚手架自动完成）；页面元数据只在后端插件 `ctx.modules.registerPage` 声明（无独立元数据清单，旧 `modules/modules.json` 已删除）。漏 `plugins.json` → 后端不挂载（路由/页面 404、`registerPage` 不生效）；漏 `front.json` → 前端不装配（页面渲染占位）。`enabled:false` = 不挂载但 SQLite 数据保留；未列出 = 不挂载。纯后端功能插件只进 `server/plugins.json`；组件类插件只进 `web/front.json`。
-4. **构建产物 gitignored，克隆/新环境需先构建**：`server/cordis/kernel.cjs`、`web/dist/kernel.js`、`web/lib/vendor/petite-vue.mjs`、`dist-server/server.bundle.cjs` 分别由 `npm run build:kernel`、`npm run build:web`、`npm run vendor:petite-vue`、`npm run build:server` 生成（`npm run build` 依次跑全部四个）；分发打包走 `build.bat`（= build + `node scripts/make-portable.js --zip`，产出 bundle 形态便携目录 `YStage3-Portable/`；pkg 单文件 exe 已于 P6b 退役）。
+4. **构建产物 gitignored，克隆/新环境需先构建**：`server/cordis/kernel.cjs`、`web/dist/kernel.js`、`web/lib/vendor/petite-vue.mjs`、`dist-server/server.bundle.cjs` 分别由 `npm run build:kernel`、`npm run build:web`、`npm run vendor:petite-vue`、`npm run build:server` 生成（`npm run build` 依次跑全部四个）；分发打包走 `build.bat`（= build + `node scripts/make-portable.js --zip`，产出 bundle 形态便携目录 `YStageX-Portable/`；pkg 单文件 exe 已于 P6b 退役）。
 5. **Server 端业务数据存储在 `resource/sqlite/y-stage.sqlite`**（SQLite 单文件，sql.js WASM 支撑），经内核服务 `ctx.db` 读写（底层 `dbManager` 由装配器注入并在全部插件挂载后统一 `initialize()`），不需要手动编辑；插件内用 `ctx.db.get/define/init/sql/exists` 访问，启动期库操作用 `ctx.db.onReady(fn)`。`resource/json/` 仅存放纯数据文件（如 `musics_list_2.json`、`games_musics.json`、`musics_free.json`、`tricks_for_game.json`）。
 6. **Windows 环境下路径用正斜杠 `/`**，与 Web 标准一致。
 7. **模块一律通过 `/m/<id>/` 访问**（无尾斜杠会 302 补齐，保证页面内相对资源解析正确）；唯一例外是 home：`/` 与 `/index.html` 同样服务首页，前端内核将两者归一为 home 模块装配
@@ -686,7 +688,7 @@ export default {
 ### 8.1 便携布局与构建
 
 ```
-YStage3-Portable/
+YStageX-Portable/
 ├── node/node.exe        # 运行时（复制构建机 process.execPath，免安装 Node）
 ├── app/                 # 应用程序核心（bundle 形态，无 node_modules）
 │   ├── server.bundle.cjs      # 应用 + 全部生产依赖 + cordis 内核与内核服务（server/db/modules/paths/manifest）的 esbuild 单文件

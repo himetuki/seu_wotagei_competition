@@ -10,7 +10,7 @@
  *     模块目录      <APP_ROOT>/modules/<id>/…（页面元数据由插件 registerPage 声明，无独立 modules.json）
  *     数据层        <APP_ROOT>/resource/{json,sqlite,musics,images}
  *
- *   portable（构建产物 YStage3-Portable/，启动 bat 注入 env）：
+ *   portable（构建产物 YStageX-Portable/，启动 bat 注入 env）：
  *     Y_STAGE_PLUGINS_DIR=<便携根>/plugins   → 清单 plugins.json/front.json + modules/
  *     Y_STAGE_RESOURCE_DIR=<便携根>/resource → json/sqlite/musics/images
  *

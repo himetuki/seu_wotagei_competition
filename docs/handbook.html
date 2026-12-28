@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
-<title>Y.Stage3 手册 · WOTA艺对战平台</title>
+<title>Y.StageX 手册 · WOTA艺对战平台</title>
 <style>
   :root{
     --bg:#07090f; --panel:#0c1018; --panel2:#090d15; --border:#1c2433;
@@ -112,7 +112,7 @@
 
 <aside>
   <div class="brand">
-    <div class="t"><span class="pen">◼</span> Y.Stage3 手册</div>
+    <div class="t"><span class="pen">◼</span> Y.StageX 手册</div>
     <div class="s">WOTA艺对战平台 · 使用与开发</div>
   </div>
   <nav id="nav"></nav>
@@ -122,7 +122,7 @@
 <main>
   <div class="wrap">
     <header id="ch-head">
-      <div class="kicker">Y.STAGE3 HANDBOOK</div>
+      <div class="kicker">Y.STAGEX HANDBOOK</div>
       <h1 id="ch-title"></h1>
       <a id="ch-file" class="chfile" target="_blank" rel="noopener"></a>
     </header>
@@ -137,37 +137,41 @@
 <!-- ══════════ 章节内容（源：docs/*.md；正文中的内核 script 闭合标签以反斜杠转义存储，渲染时还原） ══════════ -->
 
 <script type="text/markdown" id="md-intro">
-**《Y.Stage3 手册》**聚合了本项目的使用与开发文档。Y.Stage3 是 WOTA 艺对战平台——**万物皆插件**：每个功能模块都是一对可独立启停、热替换的插件。
+**《Y.StageX 手册》**聚合了本项目的使用与开发文档（对应 v6.4.0）。Y.StageX 是 WOTA 艺对战平台——**万物皆插件**：每个功能模块都是一对可独立启停、热替换的插件。
+
+> **项目名**：Y.StageX——Y.Stage 每年一届，X 代表跨届通用。旧称 Y.Stage3 只因为软件在 Y.Stage3 赛前开发并在赛时使用；现已在文档、包元数据与构建产物中统一为 Y.StageX。
 
 **按身份选择入口**
 
 - 现场使用者 → [快速上手](#getting-started)、[日常使用](#usage)
 - 管理员 → [插件管理](#plugin-manager)
-- 开发者 → [插件开发教程](#tutorial)（先）→ [插件开发参考](#plugin-development)（后）；架构现状见 [Cordis 服务化架构](./cordis-architecture.md)
+- 开发者 → [插件开发教程](#tutorial)（先）→ [插件开发参考](#plugin-development)（后）；架构现状见 [Cordis 服务化架构](#cordis-architecture)
 - 出包分发 → [打包与发布](#packaging)
 
 **阅读提示**
 
 - 左侧目录可随时切换章节；地址栏 hash 可直达（如 `#tutorial`）
-- 内容源文件为 `docs/` 目录下各 `.md`（唯一事实源），修改 md 后请同步本页；各章已按 Cordis 服务化/解耦后的实现同步
+- 内容源文件为 `docs/` 目录下各 `.md`（唯一事实源），修改 md 后请同步本页；各章已按 v6.4.0（Cordis 服务化/解耦、主题与插件管理、可视化编排、全功能回归）同步
+- 全功能浏览器回归（2026-12-22）：全部 22 个页面加载无脚本错误，覆盖设置中心 CRUD/TXT 导入、音乐上传/回收、主题切换、插件启停/热重载/config/主题组、抽签→播放→退出→选胜者→推进、定时搬化棒/体态传技计时与记录、可视化编排与组合舞台、导航与 404 兜底；期间修复 `battle-group1/-1-2` 退出比赛模式后立即选胜者时 DOM 文本竞态（详见开发参考「DOM 文本读取纪律」与架构「验证与测试关口」）
+- 测试环境提示：响应式页面（petite-vue）需完整 Chromium/Chrome 内核支持 Comment 节点插入，音频流程需内核支持 HTMLAudio；简化无头内核可能误报
 - 开发者契约以仓库根目录 `AGENTS.md` 为最高权威；本文与 AGENTS.md 冲突时以 AGENTS.md 为准
 </script>
 
 <script type="text/markdown" id="md-getting-started">
 # 快速上手
 
-> 《Y.Stage3 手册》章节 · 读者：现场使用者与开发者
+> 《Y.StageX 手册》章节 · 读者：现场使用者与开发者（对应 v6.4.0）
 > 插件开发请进阶阅读 [插件开发教程](#tutorial) 与 [插件开发技术参考](#plugin-development)。
 
 ## 1. 项目是什么
 
-Y.Stage3 是 WOTA 艺（荧光棒舞蹈）对战平台：管理选手、技能、音乐，支持一年加组、一年内组、团体赛、Drag 对阵树等赛制。
+**Y.StageX** 是 WOTA 艺（荧光棒舞蹈）对战平台：管理选手、技能、音乐，支持一年加组、一年内组、团体赛、Drag 对阵树等赛制。（Y.Stage 每年一届，X 代表跨届通用；旧称 Y.Stage3 来自软件在 Y.Stage3 赛前开发并在赛时使用。）
 
-架构一句话：**万物皆插件**。每个功能模块 = 一对插件（后端 `plugin.js` + 前端 `front/plugin.js`）+ 两份装配清单条目（`server/plugins.json` 与 `web/front.json`；页面元数据由后端插件 `ctx.modules.registerPage` 声明）；页面仍是独立页面 `/m/<id>/`，由服务端（Node 内置 http + 自研 y-router + cordis 插件内核，内核能力以 Cordis `Service` 提供）与前端内核（`/web/kernel.js`）分别装配。**新增功能不需要修改任何共享代码。** 外观同样插件化：主题以「主题插件组」形式启停，在 `/m/theme-manager/` 一键切换系统级主题（默认 / 霓虹等，全场屏幕刷新生效）。当前架构与迁移说明见 [Cordis 服务化架构](./cordis-architecture.md)。
+架构一句话：**万物皆插件**。每个功能模块 = 一对插件（后端 `plugin.js` + 前端 `front/plugin.js`）+ 两份装配清单条目（`server/plugins.json` 与 `web/front.json`；页面元数据由后端插件 `ctx.modules.registerPage` 声明）；页面仍是独立页面 `/m/<id>/`，由服务端（Node 内置 http + 自研 y-router + cordis 插件内核，内核能力以 Cordis `Service` 提供）与前端内核（`/web/kernel.js`）分别装配。**新增功能不需要修改任何共享代码。** 外观同样插件化：主题以「主题插件组」形式启停，在 `/m/theme-manager/` 一键切换系统级主题（默认 / 霓虹等，全场屏幕刷新生效）；运行时可在 `/m/plugin-manager/` 启停插件、编辑 config、热重载，并用「主题插件」标签整组管理主题。当前架构与迁移说明见 [Cordis 服务化架构](#cordis-architecture)；本手册聚合页为 `docs/handbook.html`（在线版：<https://himetuki.github.io/seu_wotagei_competition/>）。
 
 ## 2. 现场使用者（便携包）
 
-1. 从 Release 下载 `YStage3-Portable.zip`，解压到一个**专用文件夹**
+1. 从 Release 下载 `YStageX-Portable.zip`（历史 Release 中旧名 `YStage3-Portable.zip` 为同一便携包的更名前资产），解压到一个**专用文件夹**
 2. 双击 `启动YStage.bat`，浏览器访问 <http://localhost:3000>
 3. 首次运行会自动生成缺失的 `resource/` 目录结构
 4. 用完关闭窗口即可
@@ -203,6 +207,8 @@ node server.js       # 启动，控制台出现 [cordis] 装配完成 即成功
 - 数据自检：启动后终端输入 `t`；开发测试入口 `node server.js --test`（跑完自动退出，exit 0）
 - 装配自检：`node server.js --test-cordis`（插件装配断言 v2：A1–A6.9，含数据库基线、元数据唯一来源、inject PENDING 语义、管理链路与排空）
 - 单元测试：`node server/run-unit-tests.js`（24 个测试文件：server 13 + web 11）
+- HTTP 行为基线：`node scripts/endpoint-diff.js --compare`（35/35，不重录直绿）
+- 便携打包：`node scripts/make-portable.js [--zip]`（bundle 形态产出 `YStageX-Portable/` 与同名 zip；CI 在推送 `v*` 标签时自动出包并发布 Release）
 
 ## 4. 数据在哪
 
@@ -212,19 +218,19 @@ node server.js       # 启动，控制台出现 [cordis] 装配完成 即成功
 <script type="text/markdown" id="md-usage">
 # 日常使用
 
-> 《Y.Stage3 手册》章节 · 现场使用者必读。
+> 《Y.StageX 手册》章节 · 现场使用者必读（对应 v6.4.0）。
 
 ## 0. 赛前准备清单（下载 ≠ 能直接上场）
 
 **便携包解压后是"空舞台"**——程序能启动，但没有选手、音乐和技能数据，操作流程也需要提前熟悉。请**至少提前 1~2 天**完成以下准备，不要等到比赛当天：
 
 - [ ] **上手演练**：用测试数据完整跑一遍"导入 → 分组编排 → 抽音乐 → 比赛判分 → 查看结果"，然后重置再走一遍——第二次通常会发现第一次没搞懂的按钮
-- [ ] **音乐文件就位**：按组别放入 `resource/musics/` 对应目录（见下表）或在"音乐导入"页上传，刷新页面自动扫描
+- [ ] **音乐文件就位**：按组别放入 `resource/musics/` 对应目录（见下表）或在「音乐导入」页上传，刷新页面即自动扫描
 - [ ] **参赛人员列表就位**：txt 一行一个选手名（UTF-8），设置中心 → 选手管理批量导入；一年加组与一年内组是**两份独立名单**
 - [ ] **技能与奖项维护**：设置中心 → 技能/奖励管理（抽取与颁奖要用）
 - [ ] **当天出门前**：终端 `t` 自检 + 试播一首音乐 + 备份 `resource/` + 备用机恢复演练
 
-音乐组别目录对照：
+音乐组别目录对照（格式 mp3 / wav / flac / ogg，建议单个 ≤ 50MB）：
 
 | 组别 | 目录（`resource/musics/` 下） | 对应赛制 |
 | --- | --- | --- |
@@ -234,51 +240,96 @@ node server.js       # 启动，控制台出现 [cordis] 装配完成 即成功
 | 团体赛游戏音乐 | `games_musics` | 团体赛 |
 | 回收站（暂存下架曲目） | `musics_free` | — |
 
-## 1. 首次启动后的数据导入
+## 1. 页面地图
+
+| 入口 | 路径 | 用途 |
+| --- | --- | --- |
+| 首页 | `/`（或 `/m/home/`） | 导航入口：赛制选择、设置中心、插件管理、选手排名/排行榜/团体排名、游戏中心 |
+| 赛制选择 | `/m/select/` | 单人赛、团体赛、Drag 式比赛、直接抽取音乐、可视化编排、组合舞台与设置入口 |
+| 设置中心 | `/m/setting/` | 选手 / 技能 / 奖励管理、功能开关、音乐导入入口 |
+| 音乐导入 | `/m/music-import/` | 上传音乐到指定曲库、刷新列表、把曲目移到回收站 |
+| 插件管理 | `/m/plugin-manager/` | 启停插件、编辑 config、热重载；「主题插件」标签管理主题组（管理员） |
+| 主题管理 | `/m/theme-manager/` | 切换默认 / 霓虹等系统主题 |
+| 可视化编排 | `/m/game-composer/` | 拖积木式编排组件布局并保存为自定义赛制 |
+| 组合舞台 | `/m/custom-stage/` | 运行可视化编排保存的布局（`?layout=<id>`） |
+| 游戏中心 | `/m/games/` | 定时搬化棒、体态传技两个小游戏 |
+
+赛制页包括：一年加组（`/m/battle-group1/`、`/m/battle-group1-2/`）、一年内组（`/m/battle-group2/`、`/m/battle-group2-2/`）、团体赛（`/m/group-battle/`）、Drag 对阵树（`/m/drag/`）、直接抽取音乐（`/m/music-draw/`）。排名页：选手排名 `/m/rank/`、一年内组排行榜 `/m/ranking/`、团体赛最终排名 `/m/team-rank/`。
+
+## 2. 首次启动后的数据导入
 
 程序自带空数据启动后，选手、技能、音乐等全部在**网页界面**里导入，通常不需要直接编辑文件：
 
-- **导入选手**：主页 → 设置中心 → 选手管理。支持 txt 批量导入：文件一行一个选手名字，后缀 `.txt`，无需分隔符
-- **导入技能**：设置中心 → 技能管理
-- **导入奖励**：设置中心 → 奖励管理
-- **导入音乐**：设置中心 → 音乐管理，或"音乐导入"页面批量导入；也可以直接把音乐文件放进 `resource/musics/<组别目录>`（如 `1yearplus`、`1yearminus`、`1yearplus_ex`、`games_musics`、`musics_free`），再刷新页面
+- **导入选手**：主页 → 设置中心 → 选手管理。支持 txt 批量导入（一行一个选手名，UTF-8）：选择文件后在确认弹窗点「确认」，选择"添加到现有列表"或"替换现有列表"，再点「保存更改」；也可逐个添加、编辑、删除（删除有确认弹窗），改完记得保存
+- **导入技能**：设置中心 → 技能管理（加组技能 `tricks` 与内组技能 `tricks_for_group2` 分别维护，同样支持添加/编辑/删除并保存）
+- **导入奖励**：设置中心 → 奖励管理（排名 1–5 + 奖励名称/描述，保存后用于颁奖）
+- **导入音乐**：设置中心 → 音乐导入进入 `/m/music-import/`，或在首页直接打开该页。选目标组别 → 拖放/选择文件（预览列表）→「开始上传」；也可以在「音乐导入」页按组别浏览已有曲目、点刷新按钮重新扫描，或把曲目「移到回收文件夹」（移入 `musics_free`，可在回收站组别查看）。也可以直接把音乐文件放进 `resource/musics/<组别目录>`，再刷新页面
+- **功能开关**：设置中心 → 功能开关可切换"抽取动作"等开关及 Drag 四强双败开关，点「保存开关设置」生效（保存在当前浏览器 localStorage，每台现场电脑各自设置）
 
-> 音乐文件格式建议 mp3 / wav，文件名尽量避免特殊字符。
+> 音乐文件格式支持 mp3 / wav / flac / ogg，文件名尽量避免特殊字符（中文/日文可用）。
 
-## 2. 一场比赛怎么跑
+## 3. 一场比赛怎么跑
 
 1. **赛前准备**：在设置中心导入选手、技能、音乐；打开各赛制页面确认数据正确
-2. **抽签/编排**：在赛制页面（一年加组 / 一年内组 / 团体赛 / Drag 式）完成分组与对阵
-3. **抽取音乐**：点击"抽取音乐"，随机滚动结束后确认曲目
-4. **开始比赛**：点击"开始比赛"播放音乐，进入比赛模式；双击任意位置可停止播放
-5. **判定胜负**：比赛结束后点击胜者，系统自动计分并推进轮次
-6. **查看结果**：比赛结束后到排名、排行榜、团体排名页面查看成绩
+2. **抽签/编排**：在赛制页面（一年加组 / 一年内组 / 团体赛 / Drag 式）抽取选手、选择或拖拽分组/对阵；Drag 式可点击「随机」洗牌、双击节点撤销上一步
+3. **抽取音乐**：点击「抽取音乐」，随机滚动结束后确认曲目（Battle-group 页面还可「抽取动作」，选择双方技池）
+4. **开始比赛**：点击「开始比赛」/「播放音乐」，屏幕进入 BATTLE START / BATTLE MODE 演出遮罩，遮罩结束后开始播放音乐并进入全屏比赛模式；按页面提示**单击或双击任意位置**停止播放并退出比赛模式
+5. **判定胜负**：点击胜者选手卡（卡片变金/标胜者，另一方标败者）；选错可点「撤消选择胜者」；确认后点「进入下一轮次」/「下一场比赛」，系统自动计分并推进轮次（部分赛制支持随机匹配、下一位、重置本场等）
+6. **查看结果**：到选手排名、排行榜、团体排名页面查看成绩
 7. **备份数据**：比赛结束后复制整个 `resource/` 文件夹保存
 
-## 3. 备份与恢复
+> 比赛模式的遮罩/退出方式由组件统一：遮罩演出结束后开始播放并允许退出；通常 battle-group 系单击、Drag/直接抽取音乐等双击任意位置退出（各页面提示为准）。若点击播放没有声音，先确认已抽到音乐、系统音量/输出设备正常；未抽音乐时页面会提示"请先抽取音乐"。
 
-- 全部数据都在 `resource/` 文件夹里（选手、赛程、SQLite 数据库、音乐）
+### 3.1 直接抽取音乐
+
+`/m/music-draw/` 同时提供三个曲库（`1yearminus`、`1yearplus`、`1yearplus_ex`）：每个曲库独立点「抽取音乐」→ 抽中后该组「比赛开始」启用（未抽前禁用）→ 点击进入比赛模式播放，退出后可为其他曲库继续抽取。
+
+### 3.2 可视化编排与组合舞台（自定义赛制）
+
+- **可视化编排**（`/m/game-composer/`）：从左侧组件面板添加组件（如音乐播放 `music-player`、抽签机 `draw-machine`、选手名单 `player-list`、记分板 `score-board`、倒计时 `countdown`、曲库数据源 `music-source` 等）；画布卡片可点击选中、上移/下移/删除；属性面板可编辑标题与 props（JSON 对象，点「应用」或失焦时解析，非法 JSON 会就地报错且保留旧值）；「连线」区可选择来源实例/输出口与目标实例/输入口，添加**数据连线**（输出口不以 `on` 开头，把来源数据接到目标输入）或**事件连线**（输出口以 `on` 开头，来源事件触发目标动作）
+- **预览**：点「预览」按当前布局真实挂载组件（状态仅内存、不落盘），点「退出预览」返回编辑；**保存**后布局存入 SQLite（`game-composer-layouts`），并可点「在组合舞台打开」（未保存的布局无法打开）；支持新建/选择已保存布局、删除（有确认弹窗，未保存的修改在切换/离开前会提示）
+- **组合舞台**（`/m/custom-stage/`）：不带参数显示已保存布局卡片列表与「打开」入口；`?layout=<id>` 为运行台，按布局顺序挂载组件并注入连线，头部可「更换布局」或「编辑此布局」回编排器；找不到布局会提示并给返回列表入口
+
+### 3.3 小游戏
+
+- **定时搬化棒**（`/m/games/` → 定时搬化棒，`/m/moving-sth/`）：点「开始」先走 3 秒倒计时，随后限时（默认 60 秒）开始倒计时并播放 `games_musics` 随机背景音乐；可暂停/继续、重置；结果弹窗可再试一次或返回菜单。「设置」进入 `settings.html`，可调整限时（1–300 秒）与界面透明度；「恢复默认」为 60 秒/80%
+- **体态传技**（`/m/games/` → 体态传技，`/m/movement-teaching/`）：点「抽取技能」随机定题（有闪现动画）→「开始游戏」后题目隐藏并开始计时→ 表演结束点「结束游戏」，结果弹窗可「揭示技能」「保存记录」（填队伍名称并选猜中/未猜中）「查看记录」「重新开始」「返回菜单」。「查看记录」进入 `records.html`：显示记录表与统计（总记录数、猜中率、平均用时），支持按队伍/技能搜索、刷新、删除记录（确认弹窗）；「技能设置」可维护参与抽取的技能池
+
+## 4. 备份与恢复
+
+- 全部数据都在 `resource/` 文件夹里（SQLite 数据库 `resource/sqlite/y-stage.sqlite`、音乐库、JSON 快照、图片）
 - **备份**：复制整个 `resource/` 文件夹即可
 - **恢复**：把备份的 `resource/` 放回程序同目录，覆盖同名文件即可
 - **重要比赛前**：请备份，并在备用电脑上跑一遍 `t` 自检
 
-## 4. 换主题（外观）
+## 5. 换主题（外观）
 
 界面主题也是插件。打开主题管理页 `/m/theme-manager/`，在「默认主题」（各页面自带的传统深色皮肤，稳定优先、关闭全部装饰动画）与已安装的主题插件（如「霓虹」——WOTA live 会场 × 电竞 HUD 氛围演出）之间点「设为系统主题」，全场屏幕刷新后生效。
 
-- 入口：直链 `/m/theme-manager/`，或插件管理页 `/m/plugin-manager/` →「主题插件」标签 → 主题组卡上的「管理」链接
+- 入口：直链 `/m/theme-manager/`，或插件管理页 `/m/plugin-manager/` →「主题插件」标签 → 主题管理链接
 - 比赛演出（battle-mode）期间主题氛围自动退场、只留背景图，不影响比赛界面
 - 想临时关闭某主题：插件管理页「主题插件」标签停用该主题（组）（刷新页面生效），页面回落默认皮肤；主题选择与数据都保留
 
-## 5. 功能页面 404 了？
+## 6. 插件管理页（管理员）
 
-可能该插件被停用了。到 `/m/plugin-manager/` 查看状态并重新启用即可；停用不影响已保存的数据（详见[插件管理](#plugin-manager)）。
+`/m/plugin-manager/` 提供三组标签：**前端插件**（页面插件 / 组件插件）、**后端插件**、**主题插件**（主题组视图）。可搜索、筛选状态、查看挂载/错误状态与 config：
+
+- 后端插件可**启用/禁用**（即时生效：路由与页面 404，数据保留）、**重载**（改盘后在飞请求排空 → 重载，改代码无需重启）、编辑 **config**（保存后热更新并校验）；前端插件开关落盘后**刷新页面**生效
+- 主题组卡可整组启用/禁用、设为系统主题，也可展开逐个成员开关；当前主题组不可重复设为系统主题
+- 对 `plugin-manager` 自身的启停/重载/改 config 会被拒绝（400，自保护）
+
+## 7. 常见问题
+
+- **页面 404**：该插件可能被停用了。到 `/m/plugin-manager/` 查看并重新启用即可；停用不影响已保存的数据（详见[插件管理](#plugin-manager)）。
+- **音乐没有出现在列表**：确认文件在 `resource/musics/<组别>` 或已通过音乐导入上传，再到对应页面点刷新/重新抽取；确认组别与页面曲库一致（如 `1yearplus` 与 `1yearplus_ex` 是两组）。
+- **端口被占用**：启动程序会自动尝试后续端口（最多 10 次）并在终端/窗口打印实际地址，按打印地址访问即可。
+- **页面全屏演出时看不到界面**：这是比赛模式（`battle-mode`）正常行为；单击/双击任意位置或播放结束会退出。
 </script>
 
 <script type="text/markdown" id="md-plugin-manager">
 # 插件管理页（`/m/plugin-manager/`）
 
-> 《Y.Stage3 手册》章节 · 面向管理员；面向开发者的管理面实现见[插件开发技术参考](#plugin-development)。
+> 《Y.StageX 手册》章节 · 面向管理员；面向开发者的管理面实现见[插件开发技术参考](#plugin-development)。
 
 ## 1. 它是什么
 
@@ -330,7 +381,7 @@ node server.js       # 启动，控制台出现 [cordis] 装配完成 即成功
 <script type="text/markdown" id="md-tutorial">
 # 插件开发教程
 
-> 《Y.Stage3 手册》章节 · 面向开发者。本篇是上手导览；**API 签名、参数、清单结构、生命周期与错误语义的完整技术细节**见姊妹篇 [插件开发技术参考](#plugin-development)。
+> 《Y.StageX 手册》章节 · 面向开发者。本篇是上手导览；**API 签名、参数、清单结构、生命周期与错误语义的完整技术细节**见姊妹篇 [插件开发技术参考](#plugin-development)。
 
 ## 1. 心智模型
 
@@ -614,6 +665,8 @@ function saveState() {
 | `modules/component-theme-neon/` | 主题插件范例：`theme:` 组件注册、样式/氛围层注入、localStorage + 服务端激活对账、battle-mode 守卫 |
 | `modules/theme-manager/` | 主题管理页：枚举组件表自动发现主题卡、系统级主题 API（PUT id 校验 + SQLite 落盘） |
 | `modules/music-draw/` | 多实例接入范例：三曲库 = 3 个 `music-player` + 3 个 `draw-machine`（数组槽位按下标一一对应） |
+| `modules/game-composer/`、`modules/custom-stage/` | 可视化编排与组合舞台：布局驱动 `mountFromConfig`、组件连线（数据/事件）与运行期降级 |
+| `modules/music-library/`、`modules/core-*` | 纯后端功能插件与共享路由插件：自包含 `plugin.js` + `ctx.db` / `ctx.paths` / `ctx.server` / `ctx.manifest`，不 require 项目内 `server/` |
 | `web/components/compose.mjs` | L1 装配器实现：`mountFromConfig` 的降级 / props 合并 / 多实例下标语义（配 `compose.test.js`） |
 
 ## 13. 常见坑
@@ -631,6 +684,7 @@ function saveState() {
 11. **多实例共享宿主 `<audio>` 不校正 `src`** → "点 A 的按钮播 B 的歌"；启动前按当前结果校正，且宿主 audio 只 pause/归零、绝不删除
 12. **`[data-slot]` 宿主放在 `opacity:0` 祖先里** → 比赛模式播放器不可见；插槽宿主必须在 opacity 作用域之外
 13. **组件 import 其他组件** → 单个组件禁用会级联崩溃；组件之间保持零依赖
+14. **从 DOM 读取业务文本用了 `innerText`** → 祖先刚从 `display:none` 切回（如退出 `body.battle-mode` 的同一帧）时可能拿到空串；读取选手名/技能名等纯文本业务数据一律用 `textContent`（`battle-group1` / `battle-group1-2` 曾因此误报「选手名称无效」）
 
 ---
 
@@ -640,8 +694,8 @@ function saveState() {
 <script type="text/markdown" id="md-plugin-development">
 # 插件开发技术参考（Plugin Development Reference）
 
-> 本文是插件开发的**完整技术参考**：API 签名、参数、数据结构、生命周期与错误语义。
-> 入门教程见 [`docs/tutorial.md`](#tutorial)；架构总览见 `AGENTS.md` 与 [`cordis-architecture.md`](./cordis-architecture.md)。
+> 本文是 **Y.StageX** 插件开发的**完整技术参考**（对应 v6.4.0）：API 签名、参数、数据结构、生命周期与错误语义。
+> 入门教程见 [`docs/tutorial.md`](#tutorial)；架构总览见 `AGENTS.md` 与 [`cordis-architecture.md`](#cordis-architecture)。
 > 所有签名均与当前实现核对过；cordis 内核的实测 API 结论（K1-K20）收录在 `server/cordis/selfcheck.cjs` 头注释。
 
 ---
@@ -1255,18 +1309,268 @@ const mounted = mountFromConfig({
 
 **发布前检查单**（完整版见 `AGENTS.md` §6.8）：契约正确、inject 为数组/对象且服务真实存在、两份装配清单同步（页面元数据只在 `registerPage`）、key=模块 id、signal+cleanup、组件装配降级不崩（组件禁用时插槽留空）、后端插件自包含（无 server/ 或 npm require）、管理页可见无 error、`run-unit-tests` 24/24、endpoint-diff 35/35 全绿。
 
+**浏览器全功能回归（2026-12-22，v6.4.0）**：全部 22 个页面零脚本错误，共 175 项交互断言通过——设置中心选手/技能/奖励 CRUD、TXT 导入与确认弹窗、音乐上传/回收、主题切换（默认/霓虹与 `data-theme-core`）、插件启停/热重载/config/主题组、抽签→抽音乐→播放/退出→选胜者→推进轮次、定时搬化棒/体态传技计时与记录查询、可视化编排（props 校验/连线/预览/保存/删除）与组合舞台运行、首页/赛制/游戏中心/排名导航及 404 兜底。响应式页面（petite-vue）需完整 Chromium/Chrome 内核支持 Comment 节点插入，音频流程需内核支持 HTMLAudio；简化/自定义无头内核缺失这些能力时会误报挂起/播放失败，必须在完整浏览器中复验。本轮同时修复了 `battle-group1` / `battle-group1-2` 退出比赛模式后立即选胜者的空名竞态（DOM 业务文本读取改用 `textContent`，见 §3.6 DOM 文本读取纪律）。
+
 ---
 
 ## 7. 稳定性备注
 
 - cordis 锁定 `4.0.0-rc.9` 精确版本；内核 API 漂移收敛在 `server/cordis/` 内，不扩散到插件代码
 - 内核实测结论（重复挂载叠加 fiber、dispose 异步、effect 逆序回收、inject PENDING、list 顺序语义等）以 `server/cordis/selfcheck.cjs` 头注释 K1-K20 为准
-- 架构总览与迁移注意见 [`cordis-architecture.md`](./cordis-architecture.md)；本文与 `AGENTS.md` 第 6 章冲突时，以 `AGENTS.md` 为准；发现文档失实请直接修正并保持与实现同步
+- 架构总览与迁移注意见 [`cordis-architecture.md`](#cordis-architecture)；本文与 `AGENTS.md` 第 6 章冲突时，以 `AGENTS.md` 为准；发现文档失实请直接修正并保持与实现同步
 </script>
+
+<script type="text/markdown" id="md-cordis-architecture">
+# Cordis 服务化与解耦架构
+
+> 《Y.StageX 手册》章节 · 面向开发者与维护者。
+> 本文说明 `refactor/cordis-decouple` 之后当前实现的架构：Cordis `Service` 化内核、装配/卸载时序、路由 scope 与 tail 层、清单与元数据单一来源、插件自包含边界、前端生命周期与验证关口。
+> 开发者权威契约仍以仓库根目录 [`AGENTS.md`](../AGENTS.md) 为准；历史设计决定见 [`cordis-decouple-plan.md`](./cordis-decouple-plan.md)（**已实施（历史设计记录）**）。
+
+## 0. 一句话与改造边界
+
+后端与前端的内核能力全部收敛为 Cordis `Service`（`server/cordis/services/`、`web/{ui,api,state}.mjs`），装配器只做「读清单 → 挂插件 → 统一初始化数据库 → 收尾」；插件之间、插件与内核之间的依赖全部走 Cordis 原生 `inject` / `ctx.provide` / `Service`，不再有手写静态白名单、模块级运行时单例或 `modules.json` 双源。
+
+| 维度 | 当前实现（以此为准） |
+|------|----------------------|
+| 后端内核服务 | `ctx.server`、`ctx.db`、`ctx.modules`、`ctx.paths`、`ctx.manifest`（内核 Service）+ `ctx.assembly`（装配器安装的 Service） |
+| 前端内核服务 | `ctx.ui`、`ctx.api`、`ctx.state`（均为 Cordis `Service` 类） |
+| 插件依赖 | Cordis 原生 `inject` 等待：未提供的服务让 fiber 停在 `PENDING`，后挂 provider 用 `ctx.provide` / `Service` 提供后自动唤醒；无 `KNOWN_SERVICES` / `unknownInjects` 静态白名单 |
+| 装配清单 | 仅 `server/plugins.json`（后端）与 `web/front.json`（前端）两份 |
+| 页面元数据 | 单一来源 = 插件 `apply` 内 `ctx.modules.registerPage(...)`；`modules/modules.json` 已删除 |
+| 共享路由 | 全部迁为纯后端功能插件：`modules/core-data-api`、`core-test-api`、`core-module-gateway`、`core-static-routes`；`server/routes/` 只剩 `index.js` 注册 404/错误 tail 层 |
+| 数据库定义 | 定义注册表归 `ctx.db` 服务实例持有；`define()` 归属调用方 fiber，卸载时注销定义但保留 SQLite 数据；装配器挂载完插件后统一 `ctx.db.initialize()` |
+| 插件自包含 | `modules/<id>/` 后端代码只能 `require` Node 内置模块、同目录相对模块、使用 `ctx` 注入服务；禁止 `require` 项目内 `server/` 文件、跨目录相对路径与 npm 包（`plugin-isolation.test.js` 扫描守门） |
+| 路由卸载 | `ctx.server.route()` 的 scope 由调用方 fiber 决定；fiber 卸载自动物理移除该 scope/该 owner 的层；404/错误兜底走 `router.tailLayers`，永远排在主层（含热重挂层）之后 |
+
+## 1. 后端服务清单与依赖
+
+所有服务都以 Cordis `Service` 子类实现，构造时自动 `provide` 服务名；方法内的 `this.ctx` 经 Cordis traceable 代理指向**调用方 ctx**，所以注册类 API（`route` / `define` / `registerPage` / `onReady`）能自动绑定调用方 fiber 并在卸载时回收。
+
+| 服务 | 实现位置 | 提供方 | 关键 API | 归属/回收 |
+|------|----------|--------|----------|-----------|
+| `ctx.server` | `server/cordis/services/server.js` | `createBackendRoot(deps)` | `app`、`route(cb)`、`log(...args)`、`sendFile(req,res,filePath)`、`multer`、`multerVersion`、`drainScope(name,opts)`、`resumeScope(name)`、`removeScope(name)`、`__bindScope(name)`（装配器内部用） | 路由层归属调用方 fiber；卸载时 `removeScope` / `removeOwnerLayers` 物理移除 |
+| `ctx.db` | `server/cordis/services/db.js` | `createBackendRoot(deps)` | `get`、`init`、`exists`、`sql(q,p)`、`define(defs)`、`definitions()`、`initialize()`、`ready`、`onReady(fn)`、`manager` | 定义与 `onReady` 回调归属调用方 fiber；卸载时注销该 fiber 登记的定义/待触发回调，SQLite 数据保留 |
+| `ctx.modules` | `server/cordis/services/modules.js` | `createBackendRoot(deps)` | `registerPage(meta)`、`unregister(id)`、`get(id)`、`list()` | 页面登记归属调用方 fiber；卸载自动注销（仅当 owner 匹配）；首见顺序墓碑保留 |
+| `ctx.paths` | `server/cordis/services/paths.js` | `createBackendRoot(deps)` | `resolve()`、`appRoot()`、`pluginsDir()`、`resourceDir()`、`jsonDir()`、`sqliteDir()`、`sqliteFile()`、`musicsDir()`、`modulesDir()`、`backendManifestPath()`、`frontManifestPath()`、`isPortable()`、`portable()`、`joinPath`、`safeJoin`、`safeBasename`、`assertSafeId` | 纯只读封装；底层规则仍来自 `server/paths.cjs` 与 `server/utils.js`（打包进 kernel 的依赖参数） |
+| `ctx.manifest` | `server/cordis/services/manifest.js` | `createBackendRoot(deps)` | `backendPath`、`frontPath`、`readBackend`、`readFront`、`entriesOf`、`entryIdOf`、`metaByTarget`、`mutateBackend`、`mutateFront`、`persistFront` | 无 fiber 所有权（清单是全进程共享文件）；写入为原子写（临时文件 + rename）；有独立单测 `server/cordis/services/manifest.test.js` |
+| `ctx.assembly` | `server/cordis/loader.js` 的 `AssemblyService` | 装配器在挂载业务插件**之前**安装 | `status`、`toggle`、`reload`、`setConfig`、`toggleFront`、`mountPlugin`、`unmountPlugin` | 状态归 `BackendSupervisor` 实例（无模块级单例）；暴露给管理面插件（`plugin-manager` inject `assembly`） |
+
+服务依赖关系与约束：
+
+- 六个后端服务都挂在根 ctx 上。`ctx.server` / `ctx.db` 的底层依赖（`app`、`dbManager`、`paths.cjs`、`utils.safe*`、`multer` 等）经 `createBackendRoot(deps)` 参数注入——`create-root.cjs` 只允许 `require("cordis")` 与 Node 内置模块，打包产物 `server/cordis/kernel.cjs` 不内联任何项目 `server/` 文件。
+- 插件间依赖：一方在 `apply` 内 `ctx.provide(name, value)`（或以 `Service` 子类注册），另一方在 `inject` 中声明该服务名即可；插件 `inject` 只能是**数组或对象**（cordis@4.0.0-rc.9 不支持字符串形式）。
+- 启动期找不到提供者的 `inject`：fiber 停在 `PENDING` 不阻塞后续装配（支持清单后方的 provider 唤醒前方依赖方）；全部挂载完成后仍 `PENDING` 的 fiber 由装配器记 error、从已挂集合移除并 `dispose()`。管理面热挂不允许 `PENDING`（见 §2.4）。
+- `server/plugins.json` 条目的 `provides` 字段可以保留但**不再参与校验或白名单**；服务可见性只由 Cordis 的 `provide/inject` 决定。
+
+## 2. 装配与卸载时序
+
+### 2.1 启动装配 `assembleBackend(deps)`
+
+`server/cordis/loader.js` 暴露 `assembleBackend(deps)`，返回 `{ ctx, supervisor, migrated, legacy: [], disabled, errors }`（`legacy` 恒为空数组，保留只为兼容调用方读取）。步骤：
+
+1. **读后端清单**：经 `ctx.manifest.readBackend()` 读 `server/plugins.json`（或便携目录/`deps.pluginsPath` 改道）。缺 `plugins` 数组/损坏 → 记 error 并跳过全部插件（服务器仍可启动，但无业务插件）。重复 id 静默跳过；非法 id（非 `^[a-z0-9][a-z0-9-]*$`）记 error 跳过；`enabled:false` 收进 `disabled`；无 `plugin.js` 的条目记 error 跳过（不再有 legacy 全投影回退）。
+2. **创建根 Context 与内核服务**：`createBackendRoot(deps)` 创建 `Context`，安装 `paths` / `manifest` / `modules` / `db` / `server` 五个 Service（不预投影任何页面元数据）。
+3. **安装装配控制服务**：`new BackendSupervisor({ ctx, serverLog })` + `new AssemblyService(ctx, supervisor)`——必须在业务插件之前，因为 `plugin-manager` 等插件 `inject: ["assembly"]`。
+4. **顺序挂载插件**：按清单顺序 `await supervisor.mountPlugin(id, config, { allowPending: true })`。挂载前校验/包装导出（`wrapPlugin`：要求 `apply` 函数；`apply` 开头调用 `ctx.server.__bindScope("plugin:<id>")` 绑定稳定 scope 名；兼容对象插件与函数插件）；`await ctx.plugin(wrapped, config)`。boot 阶段允许 `PENDING`，等清单后方 provider 在后续挂载中提供对应服务时由 Cordis 自动唤醒；单个插件挂载抛错记入 `errors` 与 `supervisor.errors` 并继续后续插件。
+5. **唤醒扫尾**：等待所有已挂 fiber `fiber.await()` 暴露异步/唤醒后的错误；随后扫描仍处于 `PENDING` 的 fiber——记录「inject 引用未提供的服务」error、从 supervisor 移除并 `dispose()`。
+6. **数据库初始化**：`await ctx.db.initialize()`——创建 SQLite 引擎、物化内置库与全部已登记定义、执行一次性 JSON→SQLite 迁移；随后触发 `ctx.db.onReady` 回调（如 `music-library` 的启动扫描）。
+7. 返回装配结果。`server.js` 之后调用 `setupRoutes(app)` 只登记 tail 层（404 / 错误兜底），再 listen。
+
+### 2.2 数据与页面元数据时序
+
+- `ctx.db.define(defs)` 在装配期**只登记**（归属调用方 fiber）；`initialize()` 统一遍历 `definitions()`（内置 + 模块登记）物化。若 `define()` 发生在 `ctx.db.ready === true` 之后（热挂插件），立即 `materializeDefinition` 物化该定义。卸载插件 = 注销该 fiber 登记的定义（同名新 owner 不被误删），SQLite 数据行保留。
+- 需要启动期数据库操作的插件用 `ctx.db.onReady(fn)` 表达依赖：未就绪则入队，`initialize()` 完成后执行，返回的 cleanup 随调用方 fiber 回收；已就绪则立即执行。典型用法：`music-library` 在 `onReady` 里执行 `scanner.initializeMusicScanner()`。
+- `ctx.modules.registerPage(meta)` 在插件 `apply` 内调用；`ctx.modules.list()` 按**首见 id 顺序**输出，与 `server/plugins.json` 顺序一致（也即历史 `/api/modules` 顺序）。禁用到重新启用（注销 → 重注册）仍回到原位置（首见序墓碑）；插件卸载自动注销本 fiber 注册的页面（仅当当前登记 owner 仍为该 fiber）。
+
+### 2.3 路由 scope、tail 层与排空
+
+- **scope 归属由调用方 fiber 推导**（`resolveScope`）：`ctx.server.route(cb)` 不再依赖 `__enterScope/__exitScope` 单变量。loader 包装路径使用稳定名 `plugin:<id>`；未经包装直接 `ctx.plugin` 的插件使用 `plugin:auto:<fiber.uid>`；子插件沿父 fiber 继承最近绑定，卸载时只移除自己登记的层（`removeOwnerLayers`），父 scope 不受影响。
+- `route(cb)` 回调签名 `cb(scope, { db, serverLog, dataDir })`：`scope` 与 Express app 同面（`get` / `post` / `put` / `delete` / `all` / `use`）；`db` 即 `ctx.db` 服务；支持在 `apply` 内同步注册，也支持异步/回调中稍后注册（仍归属发起调用的插件 fiber）。
+- fiber 卸载 → 该 scope 全部 layer 从 `router.layers` **物理移除**，后续请求立即 404（disable 语义）或由重挂后的新层接管。
+- **tail 层**：`YRouter` 新增 `tailLayers` 与 `useTail(...)`；`server/routes/index.js` 的 `setupRoutes(app)` 只把 `handle404` / `handleErrors` 注册到 tail。分发顺序恒为「主层（含全部插件层与热重挂的新层）→ tail 层」，404/错误兜底不再因插件注册/重挂顺序抢先应答。
+- **排空语义（P6a）保持**：管理操作卸载/重挂前调用 `drainScope(name)`——标记 draining，命中该 scope 路由的新请求立即 `503 {"error":"plugin <id> is reloading"}` + `Retry-After: 1`（HEAD 无响应体），等在飞请求归零后返回；超时默认 15s（`Y_STAGE_DRAIN_TIMEOUT_MS` 可覆盖），超时告警并强制继续。
+- **微窗口拦截（P6b）**：`drainScope` 记录该 scope 的路由模式快照；当层已被移除而重挂尚未完成（dispose → 重挂间隙）且尚未 `resumeScope` 时，命中原模式的请求同样得到 503，不会落到 404 兜底。`resumeScope` 清除 draining 与模式快照。无路径中间件（`scope.use(fn)`，pattern 为 null）不参与模式快照，且按约定仍应避免使用。
+- 排空、卸载、重挂期间**按插件 id 串行**（`BackendSupervisor.serialized(id, ...)` 的 Promise 链），避免并发 toggle/reload/config 交错。
+
+### 2.4 管理面操作（`ctx.assembly`）
+
+| 操作 | 行为 |
+|------|------|
+| `toggle(id, enabled)` | 先经 `ctx.manifest.mutateBackend` 写回条目 `enabled`（原子写）；启用 = `mountPlugin(id, config, { evict: true })`（排空保标记 → dispose 旧 fiber → 逐出缓存 → 重挂 → `resumeScope`）；停用 = `unmountPlugin(id, { drain: "clear" })`（排空 → dispose → `resumeScope`，后续 404）。失败记入 `errors` 并返回 `{ ok:false, error }`。 |
+| `reload(id)` | 要求条目存在且未禁用；`mountPlugin(id, config, { evict: true })`：排空 → dispose → 逐出**整个插件目录**的 `require.cache`（含 `./scanner`、`./routes` 等兄弟模块）→ 重新 `require` 并 `ctx.plugin`。改盘即生效。 |
+| `setConfig(id, config)` | 写回/删除清单条目 `config`；插件已启用且已挂载时先 `drainScope`，再 `fiber.update(config)`（Cordis 原生配置更新：`Config` schema 校验/归一化 + 同一 fiber 重启 re-apply，与初次 `ctx.plugin(exported, config)` 走同一条 Config 校验路径），`await fiber.await()`，最后 `resumeScope`。不再「卸载 → 逐出缓存 → 重挂」；未挂载（如先前挂载失败）则走一次真实挂载。 |
+| `toggleFront(id, enabled)` | 写回 `web/front.json` 的 `enabled`（专用串行键 `"__front__"` 防并发写坏）；前端插件生命周期 = 页面生命周期，刷新页面后生效。 |
+| `mountPlugin` / `unmountPlugin` | 供装配器与 `toggle`/`reload` 复用；管理面热挂默认 `allowPending: false`——若 `inject` 的服务未提供导致 fiber `PENDING`，立即 `dispose` 并抛出「inject 的服务未提供」错误。boot 路径才传 `allowPending: true`。 |
+
+自保护与管理面错误语义：
+
+- `plugin-manager` 插件自身承载请求所在 scope：对自己的 `toggle`（启用/禁用两方向）、`reload`、`setConfig` 一律 400 拒绝（`plugin-manager/plugin.js` 内实现，不是内核特权）。
+- 每次操作后 `ctx.emit("plugins.updated", status())` 广播快照（预留事件）；HTTP 层把异步结果 `.then(r => res.json(r))`、异常兜底 500 JSON。
+- `status()` 直接输出 `{ backend, front }`：后端条目 `{ id, name, icon, kind:"plugin", enabled, mounted, error, config, label? }`，前端条目 `{ id, name, icon, enabled, kind, label?, group? }`。`label` / `group` 由 `ctx.manifest.metaByTarget()` 从清单条目直接补入，**不再由 plugin-manager 读盘**。
+
+### 2.5 配置文件容错
+
+- 后端清单读取失败/无 `plugins` 数组 → 不挂载任何插件，记录 error，服务器仍可启动；`ctx.manifest.mutateBackend` 磁盘读失败时退回最近一次成功快照整包写并打印警告。
+- 前端清单获取失败/解析失败 → `parseManifest` 返回 null，前端按空清单装配，页面渲染占位，不白屏。
+- 清单写入原子化：写 `<file>.tmp` 后 rename；rename 失败退回直接写并清理临时文件。只读目录写盘失败返回 `persisted:false`（本次进程内内存态仍生效）。
+
+## 3. 清单与元数据单一来源
+
+### 3.1 两份装配清单
+
+| 清单 | 作用 | 条目格式 |
+|------|------|----------|
+| `server/plugins.json` | 后端装配（顶层 `{ plugins: [...] }`，未知顶层字段透明） | `{ target: "modules/<id>", enabled, config?, label? }`；`provides` 可保留但无校验作用 |
+| `web/front.json` | 前端装配（顶层 `{ plugins: [...] }`，未知顶层字段透明） | 页面条目 `{ target: "modules/<id>", enabled, config? }`；组件类插件追加 `kind:"component"` + `pages:[…]`；可带 `label?`、`group?` |
+
+- `enabled:false` = 不挂载（后端路由/页面 404、前端代码不 import/不下载），SQLite 数据保留；未列出 = 不挂载。
+- `config` 作为 `apply(ctx, config)` 第二参（后端；插件声明 `Config` schema 时由 Cordis 在初次挂载与 `fiber.update` 时统一校验/归一化，未声明时原样透传）；前端页面条目 `config` 作为 component 的 `meta` 传入（组件装配键 `compose` / `slots` / `components`）。
+- 纯后端功能插件（`music-library`、`core-data-api`、`core-test-api`、`core-module-gateway`、`core-static-routes`）只进 `server/plugins.json`；组件类插件只进 `web/front.json`（`kind:"component"` 且 `enabled !== false` 是 `core-module-gateway` 插件 `resolveComponentDir` 放行 `/m/component-*/**` 静态资源的依据，fail closed）。
+- 页面元数据**不再**来自任何独立清单（`modules/modules.json` 已删除）：唯一来源是后端插件 `apply` 内 `ctx.modules.registerPage({ id, name, description, icon, nav, order })`。`list()` 投影固定 7 字段并自动补 `route: "/m/<id>/"`。
+- 顺序：`ctx.modules.list()` 输出顺序 = 插件挂载顺序 = `server/plugins.json` 顺序（历史上与旧 `modules.json` 顺序一致）；首见序墓碑保证禁用→启用后位置不变。
+- `label` / `group`：清单条目的可选显示元数据，由 `ctx.manifest.metaByTarget()` 汇总、`ctx.assembly.status()` 直接输出给管理页；`group` 仅主题组核心条目声明（`{ name, members? }`）。
+
+### 3.2 共享路由插件化
+
+| 插件 | 原实现 | 当前端点/职责 |
+|------|--------|---------------|
+| `modules/core-data-api` | `server/routes/api-routes.js` | `POST /api/winners`、`POST /api/winner`、`GET /resource/json/winner.json`、`POST/GET /api/data/:collection`、`GET /api/data/:collection/:id`、`POST /api/reset-winners`（含原型污染键拒绝） |
+| `modules/core-test-api` | `server/routes/test-routes.js` | `/api/test/read`、`/api/test/write`、`/api/test/delete/:id`、`/api/test/reset`、`/api/test/status` |
+| `modules/core-module-gateway` | `server/routes/module-routes.js` | `GET /api/modules`、`GET /m/:id`（尾斜杠 302 / 服务 `index.html`）、`GET /m/:id/*`（模块资源 + 组件资源白名单放行、路径穿越两道防护） |
+| `modules/core-static-routes` | `server/routes/static-routes.js` | `GET /resource/json/:jsonfile`（真实文件优先，回退同名 SQLite 文档）、`GET /`、`GET /index` |
+| `server/routes/index.js` | 原共享路由分层 | 仅 `setupRoutes(app)`：`app.useTail(handle404)`、`app.useTail(handleErrors)` |
+
+这些插件与页面插件使用同一套契约（Cordis 插件 + `apply` + `ctx.server.route`），可被管理页启停/热重载；被停用时对应端点在物理上消失（404）。
+
+## 4. 插件自包含边界（硬约束）
+
+`modules/<id>/` 下的**后端 JS**（`plugin.js` 及同目录兄弟模块，例如 `music-library/{plugin,scanner,routes}.js`）只能：
+
+1. `require` **Node 内置模块**（`fs`、`path`、`crypto` 等，含 `node:` 前缀）；
+2. `require` **同目录相对模块**（`./scanner`、`./routes`）；
+3. 使用 `ctx` 注入服务：`ctx.server`（含 `multer` / `multerVersion` / `sendFile` / `log` / `route`）、`ctx.db`、`ctx.modules`、`ctx.paths`、`ctx.manifest`、`ctx.assembly`。
+
+禁止：
+
+- `require` 项目内 `server/` 文件（如 `../../server/...`、`../utils`、`../database`）；
+- 跨目录 `require`（`../`、绝对路径）；
+- `require` 第三方 npm 包（便携 bundle 的 `app/` 没有 `node_modules`，外部插件不在 bundle 模块图内，例如 `multer` 必须用 `ctx.server.multer`）。
+
+守门测试：`server/cordis/plugin-isolation.test.js` 静态扫描 `modules/**`（排除 `front/`、`_template/`、`node_modules/`）的全部 `.js/.cjs/.mjs`，断言零违规、且无任何文件 require 已退役的 `module-loader` / `module-registry` / `modules.json`。
+
+范式示例 `modules/music-library/plugin.js`：
+
+```js
+const { createMusicScanner } = require("./scanner");
+const { registerMusicRoutes } = require("./routes");
+
+module.exports = {
+  name: "music-library",
+  inject: ["server", "db", "paths"],
+  apply(ctx) {
+    const log = (msg, type) => ctx.server.log(msg, type);
+    const scanner = createMusicScanner({ paths: ctx.paths, db: ctx.db, log });
+
+    ctx.server.route((app) => {
+      registerMusicRoutes(app, {
+        scanner, log,
+        paths: ctx.paths,
+        multer: ctx.server.multer,
+        multerVersion: ctx.server.multerVersion,
+      });
+    });
+
+    ctx.db.onReady(() => scanner.initializeMusicScanner());
+  },
+};
+```
+
+`server/cordis/loader.js` 保持动态 `require` 外置插件路径（真实磁盘文件，参与真实 `require.cache`），而 `create-root.cjs` 与 `services/` 不 `require` 任何项目模块——两者共同保证 dev 与便携 bundle 形态语义一致。
+
+## 5. 前端生命周期（Cordis Service 化）
+
+| 服务 | 实现 | API 要点 |
+|------|------|----------|
+| `ctx.ui` | `web/ui.mjs` `UiService` | 页面表：`register({ key, component })`、`unregister(key)`、`render(key, meta, container)`；组件表：`registerComponent(name, factory)`、`unregisterComponent(name)`、`component(name)`、`listComponents()`；生命周期：`dispose()` |
+| `ctx.api` | `web/api.mjs` `ApiService` | `get(path)`、`post(path, body)`、`del(path)`；origin 相对路径；非 2xx 抛 `Error` 带 `status`；JSON 解析失败回退文本 |
+| `ctx.state` | `web/state.mjs` `StateService` | `get(key)`、`set(key, val)`；`set` 经安装期 root ctx 广播 `state:changed { key, val }` |
+
+`ctx.ui` 所有权与回收：
+
+- `register` / `registerComponent` 记录调用方 fiber 为 owner，并登记 `ctx.effect`；fiber 卸载时自动注销，且**仅当当前登记仍属于该 owner** 才移除（后注册覆盖先注册时，先插件卸载不会误删后插件登记）。
+- `register` 的 page 被自动注销且该 key 正是当前渲染时：先调用其 cleanup，再清空容器（避免残留失效 DOM）。
+- `unregister(key)` 显式注销页面；`unregisterComponent(name)` 显式注销组件；`render` 重复渲染同一容器前先调用旧 cleanup；未注册页面渲染占位提示 `<div class="plugin-placeholder">…</div>`。
+- `dispose()` 只卸载当前渲染（cleanup + `current=null`），不清空注册表（注册随各自 fiber 卸载回收）。
+- 页面表（key = 模块 id，kernel 按 URL 自动 render）与组件表（name 自由，kernel 永不自动渲染，只由页面显式 `ctx.ui.component(name)` 取用）互不覆盖。
+
+`web/loader.mjs`：`parseManifest`、`targetId`、`matchPage`、`pluginsForPage`、`primaryEntry`、`moduleIdFromPath`、`pluginUrl`——已删除 `KNOWN_SERVICES` / `unknownInjects` 预校验，未知/未提供的 `inject` 交由 Cordis 原生等待并在装配后检测。
+
+`web/kernel.mjs`：
+
+- `createFrontendRoot()`：新建 `Context` 并安装 `ui` / `api` / `state` 三个 Service。
+- `assemblePage({ moduleId, manifest, container, loadPlugin?, createRoot?, log? })`：按 `front.json` 过滤当前页条目 → 逐个 `await import(/m/<id>/front/plugin.js)` → `await ctx.plugin(exported, entry.config)`；若 fiber 停在 `PENDING`，解析未满足的 inject、`await fiber.dispose()` 并记入 errors；全部完成后 `ctx.emit("kernel:ready", { moduleId })`，按主条目 `config` 调 `ctx.ui.render(...)`；返回 `{ ctx, errors, dispose }`。`dispose()` 幂等：先 `ctx.ui.dispose()`，再逆序 `await fiber.dispose()`。
+- 浏览器入口 `start()`：从 `location.pathname` 解析模块 id，取 `/web/front.json`，调用 `assemblePage`。
+
+## 6. 数据库模块
+
+`server/database.js` 导出：
+
+- `dbManager`：进程内默认管理器（由 `server.js` 注入 `ctx.db`，`--test` 复用）；
+- `databases`：10 个内置库定义（`winners`、`settings`、`statistics`、`player1`、`player2`、`tricks`、`tricks_for_group2`、`musics_list`、`musics_list_ex`、`award`）；
+- `createDbManager()`、`materializeDefinition(manager, def)`、`openDatabase(manager, defs)`。
+
+不再导出 `registerModuleDatabases` / `getAllDatabaseDefs` / `initializeAllDatabases`，也没有全局 `moduleDatabases` 数组；模块自定义定义全部经 `ctx.db.define` 登记进 `DbService`。
+
+`openDatabase(manager, defs)` 由 `ctx.db.initialize()` 调用：创建 SQLite 引擎（`resource/sqlite/y-stage.sqlite`）→ 逐个 `materializeDefinition`（`INSERT OR IGNORE` docs 行 + 建立 lowdb 兼容对象）→ 首次迁移（`__meta__.dataSource !== "v2"` 时把 `resource/json/<name>.json` 导入 SQLite 并删除文件，随后写 `dataSource=v2`）。内置 + 模块定义基线共 25 个库（selfcheck A2 校验）。
+
+## 7. 验证与测试关口
+
+| 命令 | 覆盖 |
+|------|------|
+| `node server/run-unit-tests.js` | **24 个** `*.test.js`（server 13 + web 11），逐文件子进程隔离，任一失败退出码 1 |
+| `node server.js --test-cordis` | 装配自检 v2：A1 装配零错误；A2/A2b 数据库定义基线 25 个 + 引擎已初始化；A3 `ctx.modules.list()` 单一来源投影与顺序；A4 探针插件（route/define/registerPage/effect 回收 + 数据保留）；A5.1–A5.4 Cordis 原生 inject 等待、provider 唤醒、管理面 PENDING 拒绝且无残留；A6.1–A6.8 管理链路（快照/label/group、toggle、reload、fiber.update config、自保护）；A6.9.1–A6.9.8 排空与微窗口端到端（含 HEAD 无体、其他 scope 不受影响、重挂后新 handler）；`--empty` 覆盖空清单分支 |
+| `node server.js --test` | 数据库操作回归 6 项，测完自动退出 |
+| `node scripts/endpoint-diff.js --compare` | 35/35 端到端 HTTP 行为基线逐字节对比；**不重录**（`endpoint-baseline.json` 不重录直绿） |
+| `npm run build` | `vendor:petite-vue` → `build:kernel` → `build:web` → `build:server` |
+| `node scripts/make-portable.js [--zip]` | 便携打包（bundle 形态，默认）；产出 `YStageX-Portable/`，可对便携目录做启动/热重载/插件自包含冒烟 |
+
+24 个单测文件明细：
+
+- server 侧 13：`server/paths.test.js`、`server/utils.test.js`、`server/http/{index,router,shim,static}.test.js`、`server/cordis/services/{modules,server,db,manifest}.test.js`（其中 `manifest.test.js` 覆盖 `ctx.manifest` 读写 / 原子写 / 损坏兜底 / 清单改道）、`server/cordis/plugin-isolation.test.js`（插件自包含边界）、`server/database.test.js`（`openDatabase` 的引擎/物化/一次性 JSON→SQLite 迁移与 `materializeDefinition`）、`server/core-plugins.test.js`（`core-data-api` 的 winners/winner/data/reset + 原型污染键 400；`core-static-routes` 的 JSON 穿越 400 / 真实 JSON 200）。
+- web 侧 11：`web/loader.test.js`、`web/icons.test.js`、`web/ui.test.js`、`web/kernel-lifecycle.test.js`、`web/lib/{random,persist,undo,reactive,timers,body-class}.test.js`、`web/components/compose.test.js`。
+
+**浏览器全功能回归（2026-12-22）**：对全部 22 个页面与核心流程（设置 CRUD/TXT 导入、音乐上传/回收、主题切换、插件启停/热重载/config/主题组、抽签→播放→退出→选胜者→推进、搬化棒/体态传技计时与记录、可视化编排预览/保存/连线/组合舞台、导航与 404/API 兜底）完成完整 Chromium 回归；期间定位并修复 `battle-group1` / `battle-group1-2` 退出比赛模式后立即点选胜者时 `innerText` 因布局时序返回空串导致误报「选手名称无效」/空胜者的缺陷（读取改用 `textContent`，见 §4 DOM 文本读取纪律与 `AGENTS.md` §6.3）。响应式页面（petite-vue）依赖 DOM Comment 节点插入、音频流程依赖 HTMLAudio 解码；简化/自定义无头内核缺失这些能力时会误报，须在完整 Chromium/Chrome 中复验。
+
+## 8. 迁移注意与已退役机制
+
+已删除/不再有效（源码或文档中如仍出现，仅应作为历史说明）：
+
+- `modules/modules.json`、`server/module-loader.js`、`server/module-registry.cjs`（页面元数据双源与投影器）；
+- `server/routes/{api-routes,test-routes,module-routes,static-routes}.js`（迁为 `core-*` 插件）；
+- `server/music-scanner.js` 与 `server/routes/music-routes.js`（迁入 `modules/music-library/`）；
+- `KNOWN_SERVICES` / `unknownInjects` / `providedByEntries` 静态白名单，清单 `provides` 的 inject 白名单作用；
+- loader 的 `preserveProjectionOrder` / `relocateScopeLayers` / `baseLayerCount` 补丁，以及 `__enterScope/__exitScope` 全局当前 scope；
+- loader 模块级 `runtime` 单例（状态归 `BackendSupervisor` 实例）；
+- `database.js` 的 `registerModuleDatabases` / `getAllDatabaseDefs` / `initializeAllDatabases` 与全局 `moduleDatabases`；
+- 旧路由环境 `{ dbManager, serverLog, dataDir }`（现为 `{ db, serverLog, dataDir }`，`db` = `ctx.db` 服务）；
+- 「路由必须在 apply 同步窗口内注册」的硬约束（仍推荐在 `apply` 内注册，但路由 scope 已绑定调用方 fiber，支持异步注册）；
+- 插件注册后的手写 `ctx.effect(() => () => ctx.modules.unregister(id))` / 组件 `ctx.effect` 清理（`registerPage` / `define` / `onReady` / `register` / `registerComponent` 均自动绑定调用方 fiber 回收；自定义清理仍可用 `ctx.effect`）；
+- 「config 更新 = 卸载 → 逐出缓存 → 重挂」的旧路径（现走 Cordis `fiber.update(config)`，与初次挂载共用 Config 校验/归一化路径；只有 `reload` 真实文件改盘才逐出缓存重挂）。
+
+保持不变（兼容性承诺）：
+
+- 35 条 HTTP 行为基线逐字节一致（`scripts/endpoint-baseline.json` 不重录）；
+- SQLite 文档名、默认值与 `resource/json` 一次性迁移语义不变；
+- 安全防护不变：路径穿越两道防护、原型污染键拒绝、原子写、清单/插件 id 校验、静态组件白名单 fail-closed、SQLite 损坏隔离、管理面自保护；
+- `server/plugins.json` / `web/front.json` 字段语义不变（`enabled:false`、`kind:"component"`、`pages`、`config`、`label`、`group`）；
+- 便携 bundle 形态不变：`plugins/` 与 `resource/` 外置可写，`app/` 无 `node_modules`。
+</script>
+
 <script type="text/markdown" id="md-packaging">
 # 打包与发布
 
-> 《Y.Stage3 手册》章节 · 面向负责出包与分发的同学。
+> 《Y.StageX 手册》章节 · 面向负责出包与分发的同学。
 
 ## 1. 一键打包
 
@@ -1274,14 +1578,14 @@ const mounted = mountFromConfig({
 build.bat
 ```
 
-等价于：构建全部产物（`npm run build` = `vendor:petite-vue` → `build:kernel` → `build:web` → `build:server`）→ `node scripts/make-portable.js --zip` → 产出 `YStage3-Portable/` 目录与同名 zip。解压即用，无需安装 Node。
+等价于：构建全部产物（`npm run build` = `vendor:petite-vue` → `build:kernel` → `build:web` → `build:server`）→ `node scripts/make-portable.js --zip` → 产出 `YStageX-Portable/` 目录与同名 zip。解压即用，无需安装 Node。
 
 `make-portable.js` 支持 `--out <目录>`（自定义输出位置）、`--zip`（打压缩包）、`--no-resource`（不带数据目录）。
 
 ## 2. 便携包布局（三层分离）
 
 ```
-YStage3-Portable/
+YStageX-Portable/
 ├── node/       # Node 运行时（复制构建机的 node.exe，可与应用分别升级）
 ├── app/        # 应用核心（bundle 形态：server.bundle.cjs + sql-wasm.wasm + web/ 整树；整体替换即升级）
 ├── plugins/    # ★ 插件组件层：两份清单 + 全部模块代码（可写、可热替换）
@@ -1304,7 +1608,9 @@ YStage3-Portable/
 
 ## 4. GitHub Actions 自动发布
 
-`.github/workflows/package.yml`：推送 `v*` 标签或手动触发即可自动构建，产出 `YStage3-Portable.zip` 工件并随 Release 发布。
+`.github/workflows/package.yml`：推送 `v*` 标签或手动触发即可自动构建，产出 `YStageX-Portable.zip` 工件并随 Release 发布。
+
+发布资产：`YStageX-Portable.zip`（运行版便携包）、`y-stageX-dist.zip`（同运行版副本）、`y-stageX-source.zip`（源码归档）、`y-stageX.exe`（7z 自解压安装器）；tag 推送时自动创建/更新 GitHub Release，手动触发仅上传 Actions 工件。历史 Release 中的 `YStage3-Portable.zip` 是更名前的旧文件名。
 
 > 跨平台提示：便携包内的 node.exe 取自构建机，Windows 包需在 Windows 上构建；如需 macOS/Linux 分发，在对应系统上执行 `node scripts/make-portable.js` 即可。
 </script>
@@ -1319,6 +1625,7 @@ const CHAPTERS = [
   { id: "plugin-manager",    title: "插件管理",        file: "./plugin-manager.md",  src: "md-plugin-manager" },
   { id: "tutorial",          title: "插件开发教程",    file: "./tutorial.md",        src: "md-tutorial" },
   { id: "plugin-development",title: "插件开发参考",    file: "./plugin-development.md", src: "md-plugin-development" },
+  { id: "cordis-architecture", title: "Cordis 架构",  file: "./cordis-architecture.md", src: "md-cordis-architecture" },
   { id: "packaging",         title: "打包与发布",      file: "./packaging.md",       src: "md-packaging" },
 ];
 

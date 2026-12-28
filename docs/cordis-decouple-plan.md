@@ -1,4 +1,4 @@
-# Y.Stage3 插件化解耦改造计划（Cordis 服务化）
+# Y.StageX 插件化解耦改造计划（Cordis 服务化）
 
 > **已实施（历史设计记录）**：本次 Cordis 服务化/解耦改造已落地；当前架构与契约请以 [`../AGENTS.md`](../AGENTS.md)、[`cordis-architecture.md`](./cordis-architecture.md) 与代码为准。本文保留改造时的设计决定、阶段与不变式作历史参考（文中的测试数量、路由/环境等为改造当时口径）。
 

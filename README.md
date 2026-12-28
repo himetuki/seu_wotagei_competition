@@ -1,10 +1,12 @@
-# Y.Stage X 比赛系统
+# Y.StageX 比赛系统
 
 **来自 Yukari，为东南大学异度沸腾动漫社 WOTA 艺团而写。**
 
 本项目由 AI 辅助编写，专用于团内 WOTA 艺赛事：管理选手、技能、音乐，支持一年加组、一年内组、团体赛、对阵树等赛制。作者水平有限，请多包涵。
 
-如果你是比赛现场的使用者，请看"快速开始"与"使用说明"；如果你是开发者，请看"项目文件结构"与"技术架构"——技术部分的内容是经过核对的。
+> **项目名称说明**：本项目名为 **Y.StageX**（Y.Stage 每年一届，X 代表跨届通用）。旧称 Y.Stage3 只因为软件在 Y.Stage3 赛前开发并在赛时使用，现已在文档、包元数据与构建产物中统一为 Y.StageX。
+
+如果你是比赛现场的使用者，请看"快速开始"与"使用说明"，或直接阅读聚合手册 [docs/handbook.html](docs/handbook.html)（在线版：<https://himetuki.github.io/seu_wotagei_competition/>）；如果你是开发者，请看"项目文件结构"与"技术架构"——技术部分的内容是经过核对的，完整开发手册同样在聚合手册中。
 
 ***
 
@@ -16,13 +18,15 @@
 
 | 文件                     | 内容                                                     | 给谁用              |
 | ---------------------- | ------------------------------------------------------ | ---------------- |
-| `YStage3-Portable.zip` | **便携运行包**：`node/` 运行时 + `app/` 应用核心 + `plugins/` 插件组件层 + `resource/` 数据目录 | 普通用户，**唯一分发形态**  |
+| `YStageX-Portable.zip` | **便携运行包**：`node/` 运行时 + `app/` 应用核心 + `plugins/` 插件组件层 + `resource/` 数据目录 | 普通用户，**唯一分发形态**  |
 
 > 没有 `resource/` 文件夹也没关系：首次运行会**自动创建**所需的目录结构（见"使用说明"）。便携包只是把这些目录提前帮你带齐了。
+>
+> 历史 Release 中的 `YStage3-Portable.zip` 是更名前的旧文件名，内容与用途相同；当前构建脚本统一产出 `YStageX-Portable.zip`。
 
 ### 方式一：直接运行（推荐）
 
-1. 下载 `YStage3-Portable.zip`，解压到一个**专用文件夹**里
+1. 下载 `YStageX-Portable.zip`，解压到一个**专用文件夹**里
 2. 双击 `启动YStage.bat`
 3. 首次运行会自动生成缺失的 `resource/` 目录结构，几秒后即可在浏览器访问 <http://localhost:3000>
 4. 用完后关闭窗口即可
@@ -73,7 +77,7 @@ node server.js    # 或 npm start；开发热重启用 npm run dev（nodemon）
 
 ### 2. 准备音乐文件（赛前必须就位）
 
-音乐按"组别"分目录存放，**放好后刷新页面（或点音乐管理页的更新按钮）即自动扫描登记**：
+音乐按"组别"分目录存放，**放好后刷新页面（或在「音乐导入」页点刷新按钮）即自动扫描登记**：
 
 | 组别 | 目录（`resource/musics/` 下） | 对应赛制 |
 | --- | --- | --- |
@@ -115,7 +119,7 @@ node server.js    # 或 npm start；开发热重启用 npm run dev（nodemon）
 
 - **导入奖励**：设置中心 → 奖励管理
 
-- **导入音乐**：设置中心 → 音乐管理，或"音乐导入"页面批量导入；也可以直接把音乐文件放进 `resource/musics/<组别目录>`（如 `1yearplus`、`1yearminus`、`1yearplus_ex`、`games_musics`、`musics_free`），再刷新页面
+- **导入音乐**：设置中心 → 音乐导入（跳转「音乐导入」页批量上传）；也可以直接把音乐文件放进 `resource/musics/<组别目录>`（如 `1yearplus`、`1yearminus`、`1yearplus_ex`、`games_musics`、`musics_free`），再刷新页面
 
 > 音乐文件格式建议 mp3 / wav，文件名尽量避免特殊字符。
 
@@ -124,7 +128,7 @@ node server.js    # 或 npm start；开发热重启用 npm run dev（nodemon）
 1. **赛前准备**：在设置中心导入选手、技能、音乐；打开各赛制页面确认数据正确
 2. **抽签/编排**：在赛制页面（一年加组 / 一年内组 / 团体赛 / Drag 式）完成分组与对阵
 3. **抽取音乐**：点击"抽取音乐"，随机滚动结束后确认曲目
-4. **开始比赛**：点击"开始比赛"播放音乐，进入比赛模式；双击任意位置可停止播放
+4. **开始比赛**：点击"开始比赛"/"播放音乐"播放音乐，进入比赛模式（BATTLE START 遮罩结束后开播）；按页面提示单击或双击任意位置停止播放
 5. **判定胜负**：比赛结束后点击胜者，系统自动计分并推进轮次
 6. **查看结果**：比赛结束后到排名、排行榜、团体排名页面查看成绩
 7. **备份数据**：比赛结束后复制整个 `resource/` 文件夹保存
@@ -172,7 +176,7 @@ node server.js    # 或 npm start；开发热重启用 npm run dev（nodemon）
 ## 项目文件结构
 
 ```
-Y.Stage3/
+Y.StageX/
 ├── modules/                  # ★ 功能模块：每个功能 = 一对插件 + 两份装配清单条目（页面元数据写在 registerPage）
 │   ├── <模块id>/             # 如 home、select、drag、group-battle、plugin-manager …
 │   │   ├── plugin.js         # 后端插件（CJS）：数据库定义 + 路由 + 页面元数据注册（registerPage）
@@ -210,7 +214,7 @@ Y.Stage3/
 │   └── routes/               # 仅 index.js：setupRoutes(app) 注册 404/错误 tail 层
 ├── scripts/
 │   ├── new-module.js         # 新模块脚手架（生成一对插件骨架并追加两份装配清单）
-│   ├── make-portable.js      # 便携式打包（组装 YStage3-Portable/，可选 --zip）
+│   ├── make-portable.js      # 便携式打包（组装 YStageX-Portable/，可选 --zip）
 │   └── endpoint-diff.js      # HTTP 行为基线录制/回放（重构回归关口）
 ├── server.js                 # 服务端主入口（npm start / node server.js）
 ├── build.bat                 # Windows 一键打包（构建 → 便携包 + zip）
@@ -225,7 +229,7 @@ Y.Stage3/
 
 - **数据**：`resource/` 是全部运行数据所在，`resource/musics/` 下的各组目录即各曲库；首次运行由程序自动创建
 
-- **自动生成的文件**（无需手动管理）：`server/cordis/kernel.cjs`（cordis 内核与内核服务，`npm run build:kernel`）、`web/dist/kernel.js`（前端内核，`npm run build:web`）、`web/lib/vendor/petite-vue.mjs`（`npm run vendor:petite-vue`）、`dist-server/server.bundle.cjs`（`npm run build:server`）、`YStage3-Portable/`（打包产物）、`resource/sqlite/`（数据库）；均在 `.gitignore` 中
+- **自动生成的文件**（无需手动管理）：`server/cordis/kernel.cjs`（cordis 内核与内核服务，`npm run build:kernel`）、`web/dist/kernel.js`（前端内核，`npm run build:web`）、`web/lib/vendor/petite-vue.mjs`（`npm run vendor:petite-vue`）、`dist-server/server.bundle.cjs`（`npm run build:server`）、`YStageX-Portable/`（打包产物）、`resource/sqlite/`（数据库）；均在 `.gitignore` 中
 
 - **构建脚本**：开发者修改代码后运行 `npm run build`（依次构建 vendor + kernel + web + server）→ `node scripts/make-portable.js`（或直接 `build.bat`）即可重新出包
 
@@ -310,13 +314,13 @@ modules/<模块id>/
 
 ### 打包与发布
 
-- **便携式打包**（bundle 形态，唯一分发形态）：`node scripts/make-portable.js`（`build.bat` = `npm run build` + 此脚本 `--zip`）组装 `YStage3-Portable/`——`node/`（复制构建机 Node 运行时）、`app/`（esbuild 单文件 `server.bundle.cjs` 含全部生产依赖 + 外置 `sql-wasm.wasm` + `web/` 整树静态（含 `icons.mjs` 等共享资产），**无 node_modules**）、`plugins/`（plugins.json / front.json / 全部模块代码，**可写、可热替换**）、`resource/`（现状数据）；目录内附 `说明.txt`；`--loose` 可产出源码调试形态
+- **便携式打包**（bundle 形态，唯一分发形态）：`node scripts/make-portable.js`（`build.bat` = `npm run build` + 此脚本 `--zip`）组装 `YStageX-Portable/`——`node/`（复制构建机 Node 运行时）、`app/`（esbuild 单文件 `server.bundle.cjs` 含全部生产依赖 + 外置 `sql-wasm.wasm` + `web/` 整树静态（含 `icons.mjs` 等共享资产），**无 node_modules**）、`plugins/`（plugins.json / front.json / 全部模块代码，**可写、可热替换**）、`resource/`（现状数据）；目录内附 `说明.txt`；`--loose` 可产出源码调试形态
 
 - 插件路径经 `Y_STAGE_PLUGINS_DIR`、数据路径经 `Y_STAGE_RESOURCE_DIR`、app 根经 `Y_STAGE_APP_ROOT` 环境变量注入：插件层与应用层分离，**清单与 config 的改动即时落盘、重启保持**；bundle 形态下外置插件参与真实模块缓存，管理页热重载改盘即生效
 
 - 插件热替换：改 `plugins/` 下的文件 → `/m/plugin-manager/` 对该插件热重载（改盘即生效，无需重启）；新模块在 `plugins/plugins.json` 追加条目后重启
 
-- GitHub Actions（`.github/workflows/package.yml`）：推送 `v*` 标签或手动触发即可自动构建，产出 `YStage3-Portable.zip` 工件并随 Release 发布
+- GitHub Actions（`.github/workflows/package.yml`）：推送 `v*` 标签或手动触发即可自动构建，产出 `YStageX-Portable.zip` 工件并随 Release 发布
 
 ### 测试与验收
 
@@ -324,6 +328,7 @@ modules/<模块id>/
 - 浏览器全功能回归（2026-12-22）：全部 22 个页面均可加载且无脚本错误；覆盖设置中心选手/技能/奖励增删改、TXT 导入与确认弹窗、音乐上传/回收、主题切换与霓虹主题激活标记、插件启停/热重载/config/主题组、抽签→抽音乐→比赛播放/退出、胜者选择与轮次推进、定时搬化棒/体态传技计时与记录查询、可视化编排（props 校验/连线/预览/保存）与组合舞台运行、首页/赛制/游戏中心/排名导航及 404 兜底
 - 本次修复：`battle-group1` / `battle-group1-2` 退出比赛模式后立即点选胜者时，改为以 `textContent` 读取选手/技能名（`innerText` 在 `display:none` 刚解除的布局时序下可能返回空串，曾导致误报「选手名称无效」或写出空胜者）
 - 测试环境说明：响应式页面（petite-vue）需完整 Chromium/Chrome 内核支持 Comment 节点插入，音乐播放需内核支持 HTMLAudio；部分轻量/简化无头内核（不能插入 Comment 节点或解码音频）可能误报挂载失败/播放失败，应换完整浏览器验证
+- 文档与命名（2026-12-28）：使用手册、开发手册与分章文档同步为当前 v6.4.0 实现（含主题、插件管理、可视化编排/组合舞台、小游戏、测试与验收）；项目名统一为 Y.StageX，包元数据与便携产物同步更名（`YStageX-Portable` / `YStageX-Portable.zip`）
 
 ### 说明
 

@@ -1,6 +1,6 @@
 # 打包与发布
 
-> 《Y.Stage3 手册》章节 · 面向负责出包与分发的同学。
+> 《Y.StageX 手册》章节 · 面向负责出包与分发的同学。
 
 ## 1. 一键打包
 
@@ -8,14 +8,14 @@
 build.bat
 ```
 
-等价于：构建全部产物（`npm run build` = `vendor:petite-vue` → `build:kernel` → `build:web` → `build:server`）→ `node scripts/make-portable.js --zip` → 产出 `YStage3-Portable/` 目录与同名 zip。解压即用，无需安装 Node。
+等价于：构建全部产物（`npm run build` = `vendor:petite-vue` → `build:kernel` → `build:web` → `build:server`）→ `node scripts/make-portable.js --zip` → 产出 `YStageX-Portable/` 目录与同名 zip。解压即用，无需安装 Node。
 
 `make-portable.js` 支持 `--out <目录>`（自定义输出位置）、`--zip`（打压缩包）、`--no-resource`（不带数据目录）。
 
 ## 2. 便携包布局（三层分离）
 
 ```
-YStage3-Portable/
+YStageX-Portable/
 ├── node/       # Node 运行时（复制构建机的 node.exe，可与应用分别升级）
 ├── app/        # 应用核心（bundle 形态：server.bundle.cjs + sql-wasm.wasm + web/ 整树；整体替换即升级）
 ├── plugins/    # ★ 插件组件层：两份清单 + 全部模块代码（可写、可热替换）
@@ -38,6 +38,8 @@ YStage3-Portable/
 
 ## 4. GitHub Actions 自动发布
 
-`.github/workflows/package.yml`：推送 `v*` 标签或手动触发即可自动构建，产出 `YStage3-Portable.zip` 工件并随 Release 发布。
+`.github/workflows/package.yml`：推送 `v*` 标签或手动触发即可自动构建，产出 `YStageX-Portable.zip` 工件并随 Release 发布。
+
+发布资产：`YStageX-Portable.zip`（运行版便携包）、`y-stageX-dist.zip`（同运行版副本）、`y-stageX-source.zip`（源码归档）、`y-stageX.exe`（7z 自解压安装器）；tag 推送时自动创建/更新 GitHub Release，手动触发仅上传 Actions 工件。历史 Release 中的 `YStage3-Portable.zip` 是更名前的旧文件名。
 
 > 跨平台提示：便携包内的 node.exe 取自构建机，Windows 包需在 Windows 上构建；如需 macOS/Linux 分发，在对应系统上执行 `node scripts/make-portable.js` 即可。

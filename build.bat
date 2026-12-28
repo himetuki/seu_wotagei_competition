@@ -1,7 +1,7 @@
 @echo off
 cd /d "%~dp0"
 echo ========================================
-echo   Y.Stage X 便携式打包（P6b，无 pkg）
+echo   Y.StageX 便携式打包（P6b，无 pkg）
 echo ========================================
 
 REM 安装依赖
@@ -28,14 +28,14 @@ call npm run build:server
 if %errorlevel% neq 0 goto :fail
 
 echo.
-echo [便携] 组装 YStage3-Portable\（bundle 形态：运行时 + 单文件 app + plugins 组件层 + resource 数据层 + zip）...
+echo [便携] 组装 YStageX-Portable\（bundle 形态：运行时 + 单文件 app + plugins 组件层 + resource 数据层 + zip）...
 call node scripts/make-portable.js --zip
 if %errorlevel% neq 0 goto :fail
 
 echo.
 echo 打包完成！
-echo   产物目录: YStage3-Portable （拷走即用，双击 启动YStage.bat）
-echo   压缩包: YStage3-Portable.zip
+echo   产物目录: YStageX-Portable （拷走即用，双击 启动YStage.bat）
+echo   压缩包: YStageX-Portable.zip
 echo.
 echo 调试源码形态: node scripts/make-portable.js --loose
 echo 插件热替换：改 plugins\ 下文件 → 管理页（/m/plugin-manager/）热重载；清单改动即时落盘。

@@ -1,6 +1,6 @@
 # 插件管理页（`/m/plugin-manager/`）
 
-> 《Y.Stage3 手册》章节 · 面向管理员；面向开发者的管理面实现见[插件开发技术参考](./plugin-development.md)。
+> 《Y.StageX 手册》章节 · 面向管理员；面向开发者的管理面实现见[插件开发技术参考](./plugin-development.md)。
 
 ## 1. 它是什么
 

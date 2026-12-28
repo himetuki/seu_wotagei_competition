@@ -1,13 +1,13 @@
-# Y.Stage3 文档索引
+# Y.StageX 文档索引
 
-《手册》聚合页：**[handbook.html](./handbook.html)**（深色静态页，双击即看，含全部章节）。
+《手册》聚合页：**[handbook.html](./handbook.html)**（深色静态页，双击即看，含导读、使用与开发各章及 Cordis 架构章节）。
 
 ## 分章文档
 
 | 文档 | 内容 | 读者 |
 |------|------|------|
 | [getting-started.md](./getting-started.md) | 项目简介、便携包运行、开发者环境 | 所有人 |
-| [usage.md](./usage.md) | 数据导入、比赛流程、备份恢复 | 现场使用者 |
+| [usage.md](./usage.md) | 页面地图、数据导入、比赛流程、主题/插件管理、可视化编排与组合舞台、小游戏、备份恢复 | 现场使用者 / 管理员 |
 | [plugin-manager.md](./plugin-manager.md) | 插件管理页：启停 / 热重载 / config | 管理员 |
 | [tutorial.md](./tutorial.md) | 插件开发教程（上手导览，13 节，含组件与共享库） | 开发者 |
 | [plugin-development.md](./plugin-development.md) | 插件开发技术参考（API / 参数 / 结构 / 生命周期） | 开发者 |

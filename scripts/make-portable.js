@@ -8,7 +8,7 @@
  *   npm run build:web      → web/dist/kernel.js
  *   npm run build:server   → dist-server/server.bundle.cjs（仅 bundle 形态需要）
  *
- * 产物布局（YStage3-Portable/，P7 默认 bundle 形态）：
+ * 产物布局（YStageX-Portable/，P7 默认 bundle 形态）：
  *   node/node.exe         运行时（复制构建机的 process.execPath）
  *   app/
  *     server.bundle.cjs   ★ 应用核心 + 全部生产依赖的 esbuild 单文件 bundle
@@ -44,7 +44,7 @@ const argOf = (name) => {
 };
 const hasFlag = (name) => args.includes(name);
 
-const OUT = path.resolve(argOf("--out") || path.join(ROOT, "YStage3-Portable"));
+const OUT = path.resolve(argOf("--out") || path.join(ROOT, "YStageX-Portable"));
 const WITH_ZIP = hasFlag("--zip");
 const WITH_RESOURCE = !hasFlag("--no-resource");
 const LOOSE = hasFlag("--loose");
@@ -186,15 +186,15 @@ const ENTRY = LOOSE ? "server.js" : "server.bundle.cjs";
 const batLines = [
   "@echo off",
   "chcp 65001 >nul",
-  "title Y.Stage X（便携版）",
+  "title Y.StageX（便携版）",
   'cd /d "%~dp0app"',
   'set "Y_STAGE_PLUGINS_DIR=%~dp0plugins"',
   'set "Y_STAGE_RESOURCE_DIR=%~dp0resource"',
 ];
 if (!LOOSE) batLines.push('set "Y_STAGE_APP_ROOT=%~dp0app"'); // bundle 形态显式声明 app 根
 batLines.push(
-  'echo [Y.Stage X] plugins=%Y_STAGE_PLUGINS_DIR%',
-  'echo [Y.Stage X] resource=%Y_STAGE_RESOURCE_DIR%',
+  'echo [Y.StageX] plugins=%Y_STAGE_PLUGINS_DIR%',
+  'echo [Y.StageX] resource=%Y_STAGE_RESOURCE_DIR%',
   '"%~dp0node\\node.exe" ' + ENTRY,
   "pause"
 );
@@ -214,7 +214,7 @@ const layoutLines = LOOSE
       "                 web/dist/               前端内核等静态文件",
     ];
 const readme = [
-  "Y.Stage X 便携版",
+  "Y.StageX 便携版",
   "================",
   "",
   "目录布局：",

@@ -1,6 +1,6 @@
 # 插件开发教程
 
-> 《Y.Stage3 手册》章节 · 面向开发者。本篇是上手导览；**API 签名、参数、清单结构、生命周期与错误语义的完整技术细节**见姊妹篇 [插件开发技术参考](./plugin-development.md)。
+> 《Y.StageX 手册》章节 · 面向开发者。本篇是上手导览；**API 签名、参数、清单结构、生命周期与错误语义的完整技术细节**见姊妹篇 [插件开发技术参考](./plugin-development.md)。
 
 ## 1. 心智模型
 
@@ -284,6 +284,8 @@ function saveState() {
 | `modules/component-theme-neon/` | 主题插件范例：`theme:` 组件注册、样式/氛围层注入、localStorage + 服务端激活对账、battle-mode 守卫 |
 | `modules/theme-manager/` | 主题管理页：枚举组件表自动发现主题卡、系统级主题 API（PUT id 校验 + SQLite 落盘） |
 | `modules/music-draw/` | 多实例接入范例：三曲库 = 3 个 `music-player` + 3 个 `draw-machine`（数组槽位按下标一一对应） |
+| `modules/game-composer/`、`modules/custom-stage/` | 可视化编排与组合舞台：布局驱动 `mountFromConfig`、组件连线（数据/事件）与运行期降级 |
+| `modules/music-library/`、`modules/core-*` | 纯后端功能插件与共享路由插件：自包含 `plugin.js` + `ctx.db` / `ctx.paths` / `ctx.server` / `ctx.manifest`，不 require 项目内 `server/` |
 | `web/components/compose.mjs` | L1 装配器实现：`mountFromConfig` 的降级 / props 合并 / 多实例下标语义（配 `compose.test.js`） |
 
 ## 13. 常见坑
@@ -301,6 +303,7 @@ function saveState() {
 11. **多实例共享宿主 `<audio>` 不校正 `src`** → "点 A 的按钮播 B 的歌"；启动前按当前结果校正，且宿主 audio 只 pause/归零、绝不删除
 12. **`[data-slot]` 宿主放在 `opacity:0` 祖先里** → 比赛模式播放器不可见；插槽宿主必须在 opacity 作用域之外
 13. **组件 import 其他组件** → 单个组件禁用会级联崩溃；组件之间保持零依赖
+14. **从 DOM 读取业务文本用了 `innerText`** → 祖先刚从 `display:none` 切回（如退出 `body.battle-mode` 的同一帧）时可能拿到空串；读取选手名/技能名等纯文本业务数据一律用 `textContent`（`battle-group1` / `battle-group1-2` 曾因此误报「选手名称无效」）
 
 ---
 
